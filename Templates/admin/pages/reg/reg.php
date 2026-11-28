@@ -66,12 +66,9 @@ logoutSimple();
                 <div class="form-step active" id="step1">
                     <div class="qd-h1">Înregistrare 1/2</div>
                     <div class="qd-sub">Creează-ți contul QuizDigo</div>
-                    <div class="qd-sub"><a href="https://quizdigo.live/public/login" style="
+                    <div class="qd-sub"><a href="/public/login" style="
     font-size: 16px;
 ">Logarea </a></div>
-                    <label class="qd-label">Numele Prenumele</label>
-                    <input class="qd-input" id="val_fullname" name="fullname" type="text" placeholder="Ex: Ion Popescu" required>
-
                     <label class="qd-label">Email* (aici vei primi codul)</label>
                     <input class="qd-input" id="val_email" name="login" type="email" placeholder="email@exemplu.com" required>
 
@@ -81,16 +78,14 @@ logoutSimple();
                     <label class="qd-label">Confirmă Parola*</label>
                     <input class="qd-input" id="val_confirm_password" type="password" placeholder="Repetă parola" required>
 
-                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
-                        <div>
-                            <label class="qd-label">Telefon</label>
-                            <input class="qd-input" name="contact" type="text" placeholder="+373...">
-                        </div>
-                        <div>
-                            <label class="qd-label">Specialitatea</label>
-                            <input class="qd-input" name="nikname" type="text" placeholder="Ex: Profesor">
-                        </div>
-                    </div>
+                    <p style="font-size:12px;color:var(--qd-muted);margin:12px 0 0;">
+                        Pentru cont folosim doar adresa de e-mail. Nu cerem nume, telefon sau alte date personale.
+                    </p>
+                    <label style="display:flex;gap:8px;align-items:flex-start;font-size:13px;margin-top:12px;cursor:pointer;">
+                        <input type="checkbox" id="val_terms" style="margin-top:3px;">
+                        <span>Am citit și accept <a href="/legal/termeni.php" target="_blank">Termenii și condițiile</a>
+                        și <a href="/legal/confidentialitate.php" target="_blank">Politica de confidențialitate</a>.</span>
+                    </label>
 
                     <div class="qd-actions">
                         <button type="button" id="btnNextStep" class="qd-btn-primary">Next (Trimite Cod)</button>
@@ -100,7 +95,7 @@ logoutSimple();
                 <div class="form-step" id="step2">
                     <div class="qd-h1">Înregistrare 2/2</div>
                     <div class="qd-sub">Verifică email-ul pentru codul de acces</div>
-                    <div class="qd-sub"><a href="https://quizdigo.com/public/login" style="
+                    <div class="qd-sub"><a href="/public/login" style="
     font-size: 16px;
 ">Logarea </a></div>
 
@@ -167,15 +162,18 @@ logoutSimple();
         btnNext.addEventListener('click', async () => {
             const data = {
                 type_product: 'register_step1',
-                fullname: document.getElementById('val_fullname').value,
-                login: document.getElementById('val_email').value,
+                login: document.getElementById('val_email').value.trim(),
                 password: document.getElementById('val_password').value,
-                contact: form.querySelector('[name="contact"]').value,
-                nikname: form.querySelector('[name="nikname"]').value
+                terms_accepted: document.getElementById('val_terms').checked ? 1 : 0
             };
 
-            if (!data.fullname || !data.login || !data.password) {
-                showAlert('error', 'Numele, Email-ul și Parola sunt obligatorii!');
+            if (!data.login || !data.password) {
+                showAlert('error', 'E-mailul și parola sunt obligatorii!');
+                return;
+            }
+
+            if (!data.terms_accepted) {
+                showAlert('error', 'Trebuie să accepți Termenii și Politica de confidențialitate.');
                 return;
             }
 

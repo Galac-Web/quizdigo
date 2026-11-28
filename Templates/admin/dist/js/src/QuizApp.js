@@ -7,7 +7,7 @@ import { SlideInteractions } from './SlideInteractions.js';
 import { CanvasRenderer } from './CanvasRenderer.js';
 import { CanvasInteractions } from './CanvasInteractions.js';
 import { QuizStorage } from './QuizStorage.js';
-import { CONFIG_PATHS } from './constants.js';
+import { CONFIG_PATHS, cleanText } from './constants.js';
 
 export class QuizApp {
   constructor(root = document) {
@@ -90,6 +90,69 @@ export class QuizApp {
     return response.json();
   }
 
+  /**
+   * Biblioteca de muzică: fișierele încărcate de super-admin pe server, pe categorii
+   * (așteptare, intro, început, gong start/final, întrebare, corect, greșit).
+   */
+  async loadAudioLibraryFromServer() {
+    try {
+      const response = await fetch(`${CONFIG_PATHS.CONFIG_BUILDER_API}?action=list_assets&type=audio&_ts=${Date.now()}`, {
+        credentials: 'same-origin',
+        cache: 'no-store',
+      });
+      const json = await response.json();
+      const items = Array.isArray(json.items) ? json.items : [];
+      if (!items.length) return;
+      const config = this.store.config || {};
+      config.assets = config.assets || {};
+      config.assets.audioLibrary = items.map((item) => ({
+        id: item.id || item.name,
+        name: item.label || item.name,
+        category: item.category || 'question',
+        url: item.url,
+      }));
+      this.store.setConfig(config);
+    } catch (error) {
+      console.warn('Biblioteca audio nu a putut fi încărcată:', error);
+    }
+  }
+
+  /** Butoanele „Salvează” (manual) și „Lansează” (doar după salvare). */
+  bindSaveAndLaunch() {
+    document.addEventListener('click', (event) => {
+      const trigger = event.target.closest('[data-action="open-quiz-settings"]');
+      if (!trigger) return;
+      event.preventDefault();
+      const data = this.store.getData();
+      data.settings = data.settings || {};
+      const currentTitle = data.settings.title || '';
+      const newTitle = window.prompt('Denumirea quiz-ului (apare în bibliotecă):', currentTitle);
+      if (newTitle === null) return;
+      data.settings.title = cleanText(newTitle).trim().slice(0, 120);
+      this.storage.save();
+    });
+
+    document.addEventListener('click', async (event) => {
+      const trigger = event.target.closest('[data-action="save"], [data-action="launch-quiz"]');
+      if (!trigger) return;
+      event.preventDefault();
+
+      trigger.disabled = true;
+      const saved = await this.storage.saveNow();
+      trigger.disabled = false;
+
+      if (!saved || !this.storage.getQuizId()) {
+        window.alert('Quiz-ul nu a putut fi salvat pe server. Verifică conexiunea și încearcă din nou. Lansarea este posibilă doar după salvare.');
+        return;
+      }
+
+      if (trigger.dataset.action === 'launch-quiz') {
+        // Pagina quiz-ului are opțiunile de lansare: live, asincron, echipă, solo.
+        window.location.href = `/public/desquizz?id=${encodeURIComponent(this.storage.getQuizId())}`;
+      }
+    });
+  }
+
   async loadConfig() {
     try {
       const configParts = await Promise.all([
@@ -115,15 +178,17 @@ export class QuizApp {
 
   async init() {
     await this.loadConfig();
+    await this.loadAudioLibraryFromServer();
 
-    const loaded = this.storage.load();
+    // Continuă ultimul draft de pe cont (sau ?id=…), nu pornește un quiz gol.
+    const loaded = await this.storage.load();
 
+    this.store.ensureInit();
     if (!loaded) {
-      this.store.ensureInit();
       this.storage.save();
-    } else {
-      this.store.ensureInit();
     }
+    this.storage.startAutosave();
+    this.bindSaveAndLaunch();
 
     this.globalPopup.init();
 

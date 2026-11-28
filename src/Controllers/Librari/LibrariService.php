@@ -52,9 +52,9 @@ class LibrariService
                 $data = [];
             }
 
-            $mainTitle = !empty($data['settings']['title'])
-                ? (string)$data['settings']['title']
-                : (string)($currentQuiz['titlu'] ?? 'Quiz');
+            $mainTitle = function_exists('qd_quiz_title')
+                ? qd_quiz_title((array)$currentQuiz, is_array($data) ? $data : null)
+                : (!empty($data['settings']['title']) ? (string)$data['settings']['title'] : (string)($currentQuiz['titlu'] ?? 'Quiz'));
 
             $mainDesc = !empty($data['settings']['description'])
                 ? (string)$data['settings']['description']

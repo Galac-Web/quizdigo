@@ -1,10 +1,17 @@
 {
   "common": {
     "defaultLanguage": "ro",
-    "blockColors": ["purple", "orange", "green", "yellow", "blue", "red"],
+    "blockColors": [
+      "purple",
+      "orange",
+      "green",
+      "yellow",
+      "blue",
+      "red"
+    ],
     "limits": {
       "questionTextMaxLength": 130,
-      "answerTextMaxLength": 80,
+      "answerTextMaxLength": 130,
       "puzzleMinBlocks": 2,
       "puzzleMaxBlocks": 5
     },
@@ -29,7 +36,7 @@
         "selected": "20s"
       },
       "scoring": {
-        "basePoints": 1000,
+        "basePoints": 100,
         "speedBonus": {
           "enabled": true,
           "percent": 50,
@@ -38,7 +45,8 @@
         "wrongAnswerPenalty": {
           "enabled": false,
           "mode": "equal_to_correct"
-        }
+        },
+        "mode": "points_100"
       },
       "imageReveal": {
         "enabled": false,

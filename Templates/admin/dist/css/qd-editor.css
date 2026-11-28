@@ -1,0 +1,211 @@
+/* =====================================================================
+   QuizDigo – editor de quiz (stiluri noi)
+   - culori proprii (nu setul Kahoot), forme poligonale proprii
+   - câmpul se colorează doar când are text; fără text rămâne doar forma
+   - imaginea răspunsului mare, textul mai mic
+   - liste editabile pentru puzzle / perechi / răspuns deschis / spațiu liber
+   ===================================================================== */
+
+:root {
+  --qd-ans-1: #2e85c7; /* albastru QuizDigo */
+  --qd-ans-2: #0f9d8a; /* turcoaz */
+  --qd-ans-3: #e0892b; /* chihlimbar */
+  --qd-ans-4: #7b5cd6; /* violet */
+  --qd-ans-5: #d9577a; /* coral */
+  --qd-ans-6: #4d7c2a; /* oliv */
+  --qd-empty-bg: #ffffff;
+  --qd-empty-border: #d6e0ee;
+  --qd-ink: #0f2f57;
+}
+
+/* Clasele vechi rămân (purple…red), dar primesc paleta nouă */
+.answer-card-clean.purple { --qd-color: var(--qd-ans-1); }
+.answer-card-clean.orange { --qd-color: var(--qd-ans-2); }
+.answer-card-clean.green  { --qd-color: var(--qd-ans-3); }
+.answer-card-clean.yellow { --qd-color: var(--qd-ans-4); }
+.answer-card-clean.blue   { --qd-color: var(--qd-ans-5); }
+.answer-card-clean.red    { --qd-color: var(--qd-ans-6); }
+
+.answer-card-clean[class*="purple"], .answer-card-clean[class*="orange"], .answer-card-clean[class*="green"],
+.answer-card-clean[class*="yellow"], .answer-card-clean[class*="blue"], .answer-card-clean[class*="red"] {
+  background: var(--qd-color) !important;
+  color: #fff !important;
+  border: 2px solid var(--qd-color);
+  transition: background .15s ease, border-color .15s ease;
+}
+
+/* Fără text (și fără imagine): câmp alb, doar forma colorată */
+.answer-card-clean.qd-empty {
+  background: var(--qd-empty-bg) !important;
+  border: 2px dashed var(--qd-empty-border) !important;
+  color: var(--qd-ink) !important;
+  box-shadow: none !important;
+}
+.answer-card-clean.qd-empty .answer-text-input-clean,
+.answer-card-clean.qd-empty .answer-image-icon-button { color: var(--qd-ink) !important; }
+.answer-card-clean.qd-empty .answer-text-input-clean::placeholder { color: #7a8aa3 !important; }
+.answer-card-clean.qd-empty .answer-correct-circle { border-color: #b9c7da; }
+.answer-card-clean.qd-empty .answer-icon-box svg path,
+.answer-card-clean.qd-empty .answer-icon-box svg polygon { fill: var(--qd-color); }
+
+.answer-card-clean.yellow .answer-text-input-clean,
+.answer-card-clean.yellow .answer-image-icon-button { color: #fff; }
+.answer-card-clean.yellow .answer-text-input-clean::placeholder { color: rgba(255, 255, 255, .9); }
+
+/* Răspuns cu imagine: imaginea mare, textul mic dedesubt */
+.answer-card-clean.qd-has-image { align-items: stretch; }
+.answer-card-clean.qd-has-image .answer-left-zone { align-items: stretch; }
+.answer-card-clean.qd-has-image .answer-content-zone {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+}
+.qd-answer-image {
+  position: relative;
+  width: 100%;
+  min-height: 150px;
+  flex: 1 1 auto;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, .15) center / contain no-repeat;
+  background-color: rgba(0, 0, 0, .12);
+}
+.qd-answer-image .answer-image-delete { top: 6px; right: 6px; }
+.answer-card-clean.qd-has-image .answer-text-input-clean { font-size: 14px !important; font-weight: 600; }
+
+/* Contor caractere (130) */
+.qd-char-count { font-size: 11px; opacity: .8; white-space: nowrap; }
+
+/* Butoane adaugă / șterge răspuns */
+.qd-answer-tools { display: flex; gap: 8px; justify-content: center; margin-top: 12px; grid-column: 1 / -1; }
+.qd-answer-tools button {
+  border: 1px solid var(--qd-empty-border);
+  background: #fff;
+  color: var(--qd-ink);
+  border-radius: 10px;
+  padding: 8px 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.qd-answer-tools button:disabled { opacity: .45; cursor: not-allowed; }
+
+/* ---- Liste editabile (puzzle, perechi, deschis, spațiu liber) ---- */
+.qd-editor-list {
+  width: min(960px, 96%);
+  margin: 0 auto;
+  display: grid;
+  gap: 10px;
+}
+.qd-editor-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--qd-empty-bg);
+  border: 2px solid var(--qd-empty-border);
+  border-radius: 16px;
+  padding: 10px 12px;
+  min-height: 56px;
+  flex: 1;
+  min-width: 0;
+}
+.qd-editor-row.has-text { border-color: var(--qd-ans-1); background: #f2f8fd; }
+.qd-row-prefix {
+  min-width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  color: #fff;
+  background: var(--qd-ans-1);
+}
+.qd-row-prefix svg path, .qd-row-prefix svg polygon { fill: #fff; }
+.qd-row-input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--qd-ink);
+}
+.qd-row-btn {
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  font-size: 18px;
+  color: var(--qd-ink);
+  padding: 4px;
+}
+.qd-row-image {
+  width: 72px;
+  height: 52px;
+  border-radius: 10px;
+  background: #eef3f9 center / cover no-repeat;
+  flex: 0 0 auto;
+}
+.qd-pair-row { display: flex; align-items: center; gap: 10px; }
+.qd-pair-link { font-size: 22px; font-weight: 900; color: var(--qd-ans-1); }
+.qd-editor-subtitle { margin-top: 8px; font-weight: 800; color: var(--qd-ink); }
+.qd-chip-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.qd-chip {
+  border: 2px solid var(--qd-empty-border);
+  border-radius: 999px;
+  padding: 6px 12px;
+  background: #fff;
+  font-weight: 700;
+  color: var(--qd-ink);
+}
+.qd-chip-correct { border-color: #2f9e44; color: #1f7a34; background: #ecf9ef; }
+.qd-fill-sentence {
+  background: #fff;
+  border: 2px solid var(--qd-empty-border);
+  border-radius: 16px;
+  padding: 16px;
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--qd-ink);
+  line-height: 1.8;
+}
+.qd-blank { display: inline-block; min-width: 90px; border-bottom: 3px solid var(--qd-ans-1); padding: 0 6px; text-align: center; }
+.qd-blank-correct { color: #1f7a34; }
+.qd-open-field {
+  background: #fff;
+  border: 2px dashed var(--qd-empty-border);
+  border-radius: 16px;
+  padding: 18px;
+  color: #6a7b93;
+  font-weight: 700;
+  text-align: center;
+}
+.qd-muted { color: #7a8aa3; }
+
+/* ---- Stare salvare (sus, în editor) ---- */
+.qd-save-status {
+  position: fixed;
+  top: 10px;
+  right: 16px;
+  z-index: 9999;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: #fff;
+  border: 1px solid var(--qd-empty-border);
+  border-radius: 999px;
+  padding: 6px 12px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--qd-ink);
+  box-shadow: 0 6px 18px rgba(15, 47, 87, .12);
+}
+.qd-save-status::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: #2f9e44; }
+.qd-save-status.is-saving::before { background: #e0892b; }
+.qd-save-status.is-error::before { background: #d9480f; }
+.qd-save-status.is-dirty::before { background: #e0892b; }
+
+@media (max-width: 700px) {
+  .qd-pair-row { flex-direction: column; align-items: stretch; }
+  .qd-pair-link { text-align: center; }
+  .qd-save-status { top: auto; bottom: 12px; right: 12px; }
+}

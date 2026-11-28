@@ -1,5 +1,6 @@
 <?php
 
+require_once __DIR__ . '/config/env.php';
 // ================================
 // UTILS
 // ================================
@@ -13,9 +14,9 @@ function getPdo(): PDO {
     static $pdo = null;
 
     if ($pdo === null) {
-        $dsn      = 'mysql:host=localhost;dbname=lilit2;charset=utf8mb4';
-        $user     = 'lilit2';
-        $password = 'aM1xN7kS3w';
+        $dsn      = qd_dsn();
+        $user     = qd_db_credentials()['user'];
+        $password = qd_db_credentials()['pass'];
 
         $pdo = new PDO($dsn, $user, $password);
         $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);

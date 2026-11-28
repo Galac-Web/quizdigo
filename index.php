@@ -1,33 +1,19 @@
 <?php
 declare(strict_types=1);
 
+require_once __DIR__ . '/config/env.php';
 /*
 |--------------------------------------------------------------------------
 | DB CONFIG
 |--------------------------------------------------------------------------
 */
-$dbHost = 'localhost';
-$dbName = 'lilit2';
-$dbUser = 'lilit2';
-$dbPass = 'aM1xN7kS3w';
-
-/*
-|--------------------------------------------------------------------------
-| DB CONNECT
-|--------------------------------------------------------------------------
-*/
+// Conexiunea folosește datele din .env (config/env.php). Dacă MySQL nu răspunde,
+// pagina NU mai afișează eroarea: se încarcă ultima copie bună salvată în tmp/cache.
+$pdo = null;
 try {
-    $pdo = new PDO(
-        "mysql:host={$dbHost};dbname={$dbName};charset=utf8mb4",
-        $dbUser,
-        $dbPass,
-        [
-            PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-            PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-        ]
-    );
+    $pdo = qd_pdo();
 } catch (Throwable $e) {
-    die('Eroare DB: ' . htmlspecialchars($e->getMessage(), ENT_QUOTES, 'UTF-8'));
+    error_log('QuizDigo landing DB: ' . $e->getMessage());
 }
 
 /*
@@ -171,15 +157,50 @@ function tBlock(array $block, string $field, array $translationMap, string $fall
 | LOAD DATA
 |--------------------------------------------------------------------------
 */
-$page = getPage($pdo, 'home');
-if (!$page) {
-    die('Pagina home nu există în baza de date.');
+$landingCacheFile = __DIR__ . '/tmp/cache/landing-home.json';
+$landingData = null;
+
+if ($pdo instanceof PDO) {
+    try {
+        $page = getPage($pdo, 'home');
+        if ($page) {
+            $landingData = [
+                'page'         => $page,
+                'settings'     => getSettings($pdo),
+                'sections'     => getSectionsWithBlocks($pdo, (int)$page['id']),
+                'translations' => getTranslationMap($pdo, 'en'),
+            ];
+            if (!is_dir(dirname($landingCacheFile))) {
+                @mkdir(dirname($landingCacheFile), 0775, true);
+            }
+            @file_put_contents($landingCacheFile . '.tmp', json_encode($landingData, JSON_UNESCAPED_UNICODE));
+            @rename($landingCacheFile . '.tmp', $landingCacheFile);
+        }
+    } catch (Throwable $e) {
+        error_log('QuizDigo landing query: ' . $e->getMessage());
+        $landingData = null;
+    }
 }
 
-$settings = getSettings($pdo);
-$sections = getSectionsWithBlocks($pdo, (int)$page['id']);
+if ($landingData === null && is_readable($landingCacheFile)) {
+    $landingData = json_decode((string)file_get_contents($landingCacheFile), true) ?: null;
+}
+
+if ($landingData === null) {
+    http_response_code(503);
+    header('Retry-After: 120');
+    echo '<!doctype html><html lang="ro"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+        . '<title>QuizDigo</title></head><body style="font-family:system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;margin:0;background:#f6f7fb;color:#1f2937">'
+        . '<div style="text-align:center;padding:24px"><h1 style="margin:0 0 8px">QuizDigo</h1>'
+        . '<p>Site-ul este în mentenanță pentru câteva minute. Te rugăm să revii puțin mai târziu.</p></div></body></html>';
+    exit;
+}
+
+$page = $landingData['page'];
+$settings = $landingData['settings'] ?? [];
+$sections = $landingData['sections'] ?? [];
 $sectionMap = mapSectionsByKey($sections);
-$translationsEn = getTranslationMap($pdo, 'en');
+$translationsEn = $landingData['translations'] ?? [];
 
 /*
 |--------------------------------------------------------------------------
@@ -231,6 +252,26 @@ $infoBlocks     = filterBlocksByType($infoSection['blocks'], 'info_card');
 
 $footerSocial   = filterBlocksByType($footerSection['blocks'], 'footer_social');
 $footerLinks    = filterBlocksByType($footerSection['blocks'], 'footer_link');
+
+/*
+| Plățile / Free-Premium / abonamentele sunt ascunse până există firmă înregistrată
+| (FEATURE_PAYMENTS=false în .env). Codul rămâne, doar nu se afișează.
+*/
+$paymentsEnabled = qd_feature('payments');
+if (!$paymentsEnabled) {
+    $isPaymentBlock = static function (array $block): bool {
+        $haystack = mb_strtolower(($block['button_url'] ?? '') . ' ' . ($block['title'] ?? ''));
+        foreach (['abonament', 'pricing', 'premium', 'preț', 'pret', 'plan', 'subscription', 'mybank'] as $needle) {
+            if (mb_strpos($haystack, $needle) !== false) {
+                return true;
+            }
+        }
+        return false;
+    };
+    $navItems    = array_values(array_filter($navItems, static fn($b) => !$isPaymentBlock($b)));
+    $navButtons  = array_values(array_filter($navButtons, static fn($b) => !$isPaymentBlock($b)));
+    $footerLinks = array_values(array_filter($footerLinks, static fn($b) => !$isPaymentBlock($b)));
+}
 
 /*
 |--------------------------------------------------------------------------
@@ -684,6 +725,8 @@ $translationsJs = [
     </div>
 </div>
 
+<!-- SUBSCRIPTION (ascuns cât timp FEATURE_PAYMENTS=false) -->
+<?php if ($paymentsEnabled): ?>
 <!-- SUBSCRIPTION -->
 <section id="abonament" class="section">
     <div class="container">
@@ -759,6 +802,16 @@ $translationsJs = [
         </div>
     </div>
 </div>
+<?php else: ?>
+<section id="abonament" class="section">
+    <div class="container">
+        <div class="text-center p-4 p-lg-5 card-round" style="border-radius:32px;background:#f1f5fb;border:1px solid #dbe5f3;">
+            <h2 class="section-title mb-2">Planuri QuizDigo</h2>
+            <p class="text-secondary fs-5 mb-0">Opțiunile de abonament sunt în dezvoltare. Până atunci, toate funcțiile disponibile pot fi folosite fără plată.</p>
+        </div>
+    </div>
+</section>
+<?php endif; ?>
 
 <!-- SOCIAL -->
 <section class="py-5" style="background:<?= e($socialBg) ?>; color:#fff;">
@@ -882,18 +935,12 @@ $translationsJs = [
             </div>
 
             <div class="col-12 col-lg-3">
-                <div class="fw-bold mb-2"><?= e($footerCols[4][0]['data']['column_title'] ?? 'Legal & GDPR') ?></div>
+                <div class="fw-bold mb-2">Legal &amp; GDPR</div>
                 <div class="d-flex flex-column gap-2">
-                    <?php foreach ($footerCols[4] as $block): ?>
-                        <a class="footer-link"
-                           href="<?= e($block['button_url'] ?? '#') ?>"
-                           data-bs-toggle="modal"
-                           data-bs-target="#modalFooter"
-                           data-title="<?= e($block['extra']['modal_title'] ?? ($block['title'] ?? 'Titlu')) ?>"
-                           data-text="<?= e($block['extra']['modal_text'] ?? '') ?>">
-                            <?= e($block['title'] ?? '') ?>
-                        </a>
-                    <?php endforeach; ?>
+                    <a class="footer-link" href="/legal/termeni.php">Termeni și condiții</a>
+                    <a class="footer-link" href="/legal/confidentialitate.php">Politica de confidențialitate (GDPR)</a>
+                    <a class="footer-link" href="/legal/cookies.php">Politica de cookie-uri</a>
+                    <a class="footer-link" href="#" data-qd-cookie-settings>Setări cookie-uri</a>
                 </div>
             </div>
         </div>
@@ -919,6 +966,8 @@ $translationsJs = [
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<link rel="stylesheet" href="/assets/css/qd-cookie-consent.css">
+<script src="/assets/js/qd-cookie-consent.js" defer></script>
 
 <script>
     document.addEventListener('DOMContentLoaded', () => {
@@ -1032,6 +1081,7 @@ $translationsJs = [
 <script>
     document.addEventListener('DOMContentLoaded', () => {
         const modalAbonament = document.getElementById('modalAbonament');
+        if (!modalAbonament) return;
 
         modalAbonament.addEventListener('show.bs.modal', function (event) {
             const button = event.relatedTarget;

@@ -2,6 +2,7 @@
 
 namespace Evasystem\Core\Librari;
 
+require_once __DIR__ . '/../../../config/env.php';
 use Evasystem\Core\AdvancedCRUD;
 use PDO;
 
@@ -10,9 +11,7 @@ class LibrariModel
     private static function pdo(): PDO
     {
         return new PDO(
-            "mysql:host=localhost;dbname=lilit2;charset=utf8mb4",
-            "lilit2",
-            "aM1xN7kS3w",
+            qd_dsn(), qd_db_credentials()['user'], qd_db_credentials()['pass'],
             [
                 PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
                 PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,

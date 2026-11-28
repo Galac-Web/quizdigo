@@ -1,4 +1,7 @@
 import { PopupTemplates } from './PopupTemplates.js';
+import { CONFIG_PATHS, cleanText } from './constants.js';
+import { parseClock } from './MediaUtils.js';
+import { QDAudioPlayer } from './QDAudioPlayer.js';
 
 export class CanvasInteractions {
   constructor({ dom, store, canvasRenderer, slideRenderer, storage, popup }) {
@@ -11,6 +14,7 @@ export class CanvasInteractions {
 
     this.currentAnswerImageIndex = null;
     this.currentDraggedAnswerIndex = null;
+    this.currentMatchRightImageIndex = null;
   }
 
   rerenderAndSave(includeSlides = false) {
@@ -268,8 +272,19 @@ export class CanvasInteractions {
     currentSlideObject.settings = currentSlideObject.settings || {};
     currentSlideObject.settings.audio = currentSlideObject.settings.audio || {};
 
-    if (target === 'music') {
-      this.store.getData().settings.musicUrl = value || '';
+    if (target === 'music' || target === 'question') {
+      // În editor, piesa aleasă este doar pentru întrebarea curentă.
+      currentSlideObject.settings.audio.musicUrl = value || '';
+      currentSlideObject.settings.audio.musicEnabled = !!value;
+    }
+
+    if (String(target).startsWith('live:')) {
+      // Muzica jocului live: așteptare, intro, start, gong start/final, corect, greșit.
+      const data = this.store.getData();
+      data.settings = data.settings || {};
+      data.settings.liveAudio = data.settings.liveAudio || {};
+      data.settings.liveAudio[String(target).slice(5)] = value || '';
+      if (String(target) === 'live:lobby') data.settings.musicUrl = value || '';
     }
 
     if (target === 'correct') {
@@ -385,6 +400,24 @@ export class CanvasInteractions {
       return;
     }
 
+    // Dacă deja există un răspuns corect și marchezi încă unul, întrebarea trece singură pe
+    // „răspuns multiplu” (se poate dezactiva din setări: „Trece automat pe răspuns multiplu”).
+    const interactionType = currentSlideObject.settings?.interaction?.type || 'choice';
+    const alreadyCorrectIndexes = currentSlideObject.answers
+      .map((answerObject, currentIndexNumber) => (this.ensureAnswerObjectShape(currentSlideObject, currentIndexNumber)?.correct ? currentIndexNumber : null))
+      .filter((currentIndexNumber) => currentIndexNumber !== null);
+    const autoMultipleEnabled = currentSlideObject.settings?.autoMultiple !== false;
+
+    if (interactionType === 'choice' && autoMultipleEnabled && alreadyCorrectIndexes.length > 0 && !alreadyCorrectIndexes.includes(answerIndexNumber)) {
+      currentSlideObject.selectType = 'multiple';
+      currentAnswerObject.correct = true;
+      currentSlideObject.correctAnswerIndexes = [...alreadyCorrectIndexes, answerIndexNumber].sort((first, second) => first - second);
+      currentSlideObject.correctAnswerIndex = currentSlideObject.correctAnswerIndexes[0];
+      const multipleCheckbox = document.getElementById('select-multiple');
+      if (multipleCheckbox) multipleCheckbox.checked = true;
+      return;
+    }
+
     currentSlideObject.answers.forEach((answerObject, currentIndexNumber) => {
       const normalizedAnswerObject = this.ensureAnswerObjectShape(currentSlideObject, currentIndexNumber);
       if (!normalizedAnswerObject) return;
@@ -393,6 +426,45 @@ export class CanvasInteractions {
 
     currentSlideObject.correctAnswerIndex = answerIndexNumber;
     currentSlideObject.correctAnswerIndexes = [answerIndexNumber];
+  }
+
+  /** Încarcă un fișier pe server (nu în localStorage). type: image | video | audio. */
+  async uploadFileToServer(fileObject, type, category = '') {
+    const formData = new FormData();
+    formData.append('type', type);
+    formData.append('files[]', fileObject);
+    const categoryQuery = category ? `&category=${encodeURIComponent(category)}` : '';
+    const response = await fetch(`${CONFIG_PATHS.CONFIG_BUILDER_API}?action=upload_assets&type=${encodeURIComponent(type)}${categoryQuery}`, {
+      method: 'POST',
+      body: formData,
+      credentials: 'same-origin',
+    });
+    let payload = {};
+    try { payload = await response.json(); } catch (error) { payload = {}; }
+    const uploadedItem = Array.isArray(payload.uploaded) ? payload.uploaded[0] : null;
+    if (!response.ok || !uploadedItem?.url) {
+      throw new Error(payload.message || 'Fișierul nu a putut fi încărcat.');
+    }
+    return uploadedItem.url;
+  }
+
+  detectUploadType(fileObject) {
+    const mime = String(fileObject?.type || '');
+    if (mime.startsWith('image/')) return 'image';
+    if (mime.startsWith('video/')) return 'video';
+    if (mime.startsWith('audio/')) return 'audio';
+    const extension = String(fileObject?.name || '').split('.').pop().toLowerCase();
+    if (['jpg', 'jpeg', 'png', 'webp', 'gif'].includes(extension)) return 'image';
+    if (['mp4', 'webm'].includes(extension)) return 'video';
+    return 'audio';
+  }
+
+  ensureMatchPairsArrays(currentSlideObject) {
+    const config = this.ensureMatchPairsSettings(currentSlideObject);
+    config.rightItems = Array.isArray(config.rightItems) ? config.rightItems : [];
+    config.rightImages = Array.isArray(config.rightImages) ? config.rightImages : [];
+    config.extras = Array.isArray(config.extras) ? config.extras : [];
+    return config;
   }
 
   handleClick = async (eventObject) => {
@@ -428,7 +500,65 @@ export class CanvasInteractions {
       return;
     }
 
+    if (actionName === 'preview-audio') {
+      const audioUrl = clickedActionElement.dataset.audioUrl || '';
+      if (!audioUrl) return;
+      this.audioPlayer = this.audioPlayer || new QDAudioPlayer({ onError: (error) => window.alert(`Fișierul audio nu poate fi redat: ${error.message || error}`) });
+      this.audioPlayer.preview(audioUrl, 10);
+      return;
+    }
+
+    if (actionName === 'add-answer' || actionName === 'remove-answer') {
+      const currentCount = Array.isArray(currentSlideObject.answers) ? currentSlideObject.answers.length : 4;
+      const nextCount = actionName === 'add-answer' ? Math.min(6, currentCount + 1) : Math.max(2, currentCount - 1);
+      if (nextCount !== currentCount) {
+        this.resizeAnswerArray(currentSlideObject, nextCount);
+        currentSlideObject.settings = currentSlideObject.settings || {};
+        currentSlideObject.settings.answerPresentation = { ...(currentSlideObject.settings.answerPresentation || {}), answerCount: nextCount, layoutPreset: `${nextCount}x${nextCount}` };
+        this.rerenderAndSave(true);
+      }
+      return;
+    }
+
+    if (actionName === 'add-accepted' || actionName === 'remove-accepted') {
+      const textEntryObject = this.ensureTextEntrySettings(currentSlideObject);
+      const list = Array.isArray(textEntryObject.acceptedAnswers) ? textEntryObject.acceptedAnswers.slice(0, 5) : [];
+      if (actionName === 'add-accepted' && list.length < 5) list.push('');
+      if (actionName === 'remove-accepted') list.splice(Number(clickedActionElement.dataset.index), 1);
+      textEntryObject.acceptedAnswers = list;
+      this.rerenderAndSave();
+      return;
+    }
+
+    if (actionName === 'open-answer-image-remove') {
+      const targetAnswerObject = this.ensureAnswerObjectShape(currentSlideObject, Number(clickedActionElement.dataset.index));
+      if (targetAnswerObject) targetAnswerObject.imageUrl = '';
+      this.rerenderAndSave(true);
+      return;
+    }
+
+    if (actionName === 'open-match-right-image-remove') {
+      const matchConfig = this.ensureMatchPairsArrays(currentSlideObject);
+      matchConfig.rightImages[Number(clickedActionElement.dataset.index)] = '';
+      this.rerenderAndSave(true);
+      return;
+    }
+
+    if (actionName === 'open-match-right-image') {
+      this.currentAnswerImageIndex = null;
+      this.currentMatchRightImageIndex = Number(clickedActionElement.dataset.index);
+      const mediaLibraryItems = await this.store.getImageLibraryCatalog();
+      const imagePopupTemplateObject = PopupTemplates.mediaLibrary(mediaLibraryItems);
+      this.popup.open({
+        title: 'Alege imagine pentru pereche',
+        content: imagePopupTemplateObject.content,
+        footerButtons: imagePopupTemplateObject.footerButtons
+      });
+      return;
+    }
+
     if (actionName === 'open-answer-image') {
+      this.currentMatchRightImageIndex = null;
       const answerIndexNumber = Number(clickedActionElement.dataset.index);
       if (!Number.isFinite(answerIndexNumber)) return;
 
@@ -471,6 +601,15 @@ export class CanvasInteractions {
       const selectedImageUrl = selectedLibraryImageElement.dataset.imageUrl || '';
       if (!selectedImageUrl) return;
 
+      if (this.currentMatchRightImageIndex !== null && this.currentMatchRightImageIndex !== undefined) {
+        const matchConfig = this.ensureMatchPairsArrays(currentSlideObject);
+        matchConfig.rightImages[this.currentMatchRightImageIndex] = selectedImageUrl;
+        this.currentMatchRightImageIndex = null;
+        this.popup.close();
+        this.rerenderAndSave(true);
+        return;
+      }
+
       if (this.currentAnswerImageIndex !== null) {
         const targetAnswerObject = this.ensureAnswerObjectShape(currentSlideObject, this.currentAnswerImageIndex);
         if (targetAnswerObject) {
@@ -486,6 +625,28 @@ export class CanvasInteractions {
       }
 
       this.applyMedia('image', selectedImageUrl);
+      return;
+    }
+
+    if (actionName === 'apply-manual-image-url') {
+      const manualImageUrl = document.getElementById('manual-image-url')?.value?.trim() || '';
+      if (!/^https?:\/\//i.test(manualImageUrl)) {
+        window.alert('Introdu un link de imagine care începe cu https://');
+        return;
+      }
+      if (this.currentMatchRightImageIndex !== null && this.currentMatchRightImageIndex !== undefined) {
+        this.ensureMatchPairsArrays(currentSlideObject).rightImages[this.currentMatchRightImageIndex] = manualImageUrl;
+        this.currentMatchRightImageIndex = null;
+      } else if (this.currentAnswerImageIndex !== null) {
+        const targetAnswerObject = this.ensureAnswerObjectShape(currentSlideObject, this.currentAnswerImageIndex);
+        if (targetAnswerObject) targetAnswerObject.imageUrl = manualImageUrl;
+        this.currentAnswerImageIndex = null;
+      } else {
+        this.applyMedia('image', manualImageUrl);
+        return;
+      }
+      this.popup.close();
+      this.rerenderAndSave(true);
       return;
     }
 
@@ -518,13 +679,38 @@ export class CanvasInteractions {
       const selectedFileObject = uploadInputElement?.files?.[0];
       if (!selectedFileObject) return;
 
-      const mediaDataUrlString = await this.fileToDataUrl(selectedFileObject);
+      // Fișierul se urcă pe server; imaginile rămân imagini (înainte erau tratate ca audio).
+      const uploadedMediaType = this.detectUploadType(selectedFileObject);
+      uploadMediaButton.disabled = true;
+      let uploadedUrl = '';
+      try {
+        uploadedUrl = await this.uploadFileToServer(selectedFileObject, uploadedMediaType);
+      } catch (error) {
+        uploadMediaButton.disabled = false;
+        window.alert(error.message);
+        return;
+      }
+      uploadMediaButton.disabled = false;
 
-      let uploadedMediaType = 'audio';
-      if (selectedFileObject.type.startsWith('video/')) uploadedMediaType = 'video';
-      if (selectedFileObject.type.startsWith('audio/')) uploadedMediaType = 'audio';
+      if (uploadedMediaType === 'image' && this.currentAnswerImageIndex !== null) {
+        const targetAnswerObject = this.ensureAnswerObjectShape(currentSlideObject, this.currentAnswerImageIndex);
+        if (targetAnswerObject) targetAnswerObject.imageUrl = uploadedUrl;
+        this.currentAnswerImageIndex = null;
+        this.popup.close();
+        this.rerenderAndSave(true);
+        return;
+      }
 
-      this.applyMedia(uploadedMediaType, mediaDataUrlString);
+      if (uploadedMediaType === 'image' && this.currentMatchRightImageIndex !== null && this.currentMatchRightImageIndex !== undefined) {
+        const matchConfig = this.ensureMatchPairsArrays(currentSlideObject);
+        matchConfig.rightImages[this.currentMatchRightImageIndex] = uploadedUrl;
+        this.currentMatchRightImageIndex = null;
+        this.popup.close();
+        this.rerenderAndSave(true);
+        return;
+      }
+
+      this.applyMedia(uploadedMediaType, uploadedUrl);
       return;
     }
 
@@ -670,7 +856,7 @@ export class CanvasInteractions {
     if (!currentSlideObject) return;
 
     if (eventObject.target.id === 'question-title') {
-      currentSlideObject.title = eventObject.target.value;
+      currentSlideObject.title = cleanText(eventObject.target.value);
       this.slideRenderer.renderSlides();
       this.storage.save();
       return;
@@ -684,10 +870,69 @@ export class CanvasInteractions {
       const targetAnswerObject = this.ensureAnswerObjectShape(currentSlideObject, answerIndexNumber);
       if (!targetAnswerObject) return;
 
-      targetAnswerObject.text = eventObject.target.value;
+      targetAnswerObject.text = cleanText(eventObject.target.value);
+
+      // câmpul se colorează doar când are text
+      const answerCard = eventObject.target.closest('.answer-card-clean');
+      if (answerCard) answerCard.classList.toggle('qd-empty', !targetAnswerObject.text.trim() && !targetAnswerObject.imageUrl);
+      const editorRow = eventObject.target.closest('.qd-editor-row');
+      if (editorRow) editorRow.classList.toggle('has-text', !!targetAnswerObject.text.trim());
 
       this.slideRenderer.renderSlides();
       this.storage.save();
+      return;
+    }
+
+    if (eventObject.target.dataset.acceptedIndex !== undefined) {
+      const textEntryObject = this.ensureTextEntrySettings(currentSlideObject);
+      const list = Array.isArray(textEntryObject.acceptedAnswers) ? textEntryObject.acceptedAnswers : [];
+      list[Number(eventObject.target.dataset.acceptedIndex)] = cleanText(eventObject.target.value).slice(0, 20);
+      textEntryObject.acceptedAnswers = list.slice(0, 5);
+      this.storage.save();
+      return;
+    }
+
+    if (eventObject.target.dataset.matchRight !== undefined) {
+      const matchConfig = this.ensureMatchPairsArrays(currentSlideObject);
+      matchConfig.rightItems[Number(eventObject.target.dataset.matchRight)] = cleanText(eventObject.target.value);
+      eventObject.target.closest('.qd-editor-row')?.classList.toggle('has-text', !!eventObject.target.value.trim());
+      this.storage.save();
+      return;
+    }
+
+    if (eventObject.target.dataset.matchExtra !== undefined) {
+      const matchConfig = this.ensureMatchPairsArrays(currentSlideObject);
+      matchConfig.extras[Number(eventObject.target.dataset.matchExtra)] = cleanText(eventObject.target.value);
+      eventObject.target.closest('.qd-editor-row')?.classList.toggle('has-text', !!eventObject.target.value.trim());
+      this.storage.save();
+      return;
+    }
+
+    if (eventObject.target.dataset.fillText !== undefined) {
+      currentSlideObject.settings = currentSlideObject.settings || {};
+      currentSlideObject.settings.fillBlankConfig = { ...(currentSlideObject.settings.fillBlankConfig || {}), text: cleanText(eventObject.target.value) };
+      this.canvasRenderer.renderAnswers(currentSlideObject);
+      this.storage.save();
+      return;
+    }
+
+    if (eventObject.target.dataset.fillDistractors !== undefined) {
+      currentSlideObject.settings = currentSlideObject.settings || {};
+      currentSlideObject.settings.fillBlankConfig = {
+        ...(currentSlideObject.settings.fillBlankConfig || {}),
+        distractors: String(eventObject.target.value || '').split(',').map((item) => cleanText(item).trim()).filter(Boolean).slice(0, 5),
+      };
+      this.canvasRenderer.renderAnswers(currentSlideObject);
+      this.storage.save();
+      return;
+    }
+
+    if (eventObject.target.dataset.ytStart !== undefined || eventObject.target.dataset.ytEnd !== undefined) {
+      if (currentSlideObject.media && currentSlideObject.media.type === 'youtube') {
+        const key = eventObject.target.dataset.ytStart !== undefined ? 'start' : 'end';
+        currentSlideObject.media[key] = parseClock(eventObject.target.value);
+        this.storage.save();
+      }
       return;
     }
 
@@ -912,9 +1157,78 @@ export class CanvasInteractions {
       return;
     }
 
+    if (eventObject.target.dataset.ytStart !== undefined || eventObject.target.dataset.ytEnd !== undefined) {
+      this.canvasRenderer.render();
+      return;
+    }
+
+    if (eventObject.target.dataset.scoreMode !== undefined) {
+      currentSlideObject.settings = currentSlideObject.settings || {};
+      const modeId = eventObject.target.value;
+      const baseByMode = { points_100: 100, points_200: 200, double: 100, none: 0 };
+      currentSlideObject.settings.scoring = {
+        ...(currentSlideObject.settings.scoring || {}),
+        mode: modeId,
+        basePoints: baseByMode[modeId] ?? 100,
+        doubleStandard: modeId === 'double',
+        noPoints: modeId === 'none',
+      };
+      this.rerenderAndSave();
+      return;
+    }
+
+    if (eventObject.target.dataset.penaltyToggle !== undefined) {
+      currentSlideObject.settings = currentSlideObject.settings || {};
+      currentSlideObject.settings.scoring = currentSlideObject.settings.scoring || {};
+      currentSlideObject.settings.scoring.wrongAnswerPenalty = {
+        ...(currentSlideObject.settings.scoring.wrongAnswerPenalty || { mode: 'equal_to_correct' }),
+        enabled: !!eventObject.target.checked,
+      };
+      this.rerenderAndSave();
+      return;
+    }
+
+    if (eventObject.target.dataset.autoMultiple !== undefined) {
+      currentSlideObject.settings = currentSlideObject.settings || {};
+      currentSlideObject.settings.autoMultiple = !!eventObject.target.checked;
+      this.storage.save();
+      return;
+    }
+
+    if (eventObject.target.dataset.puzzleCount !== undefined) {
+      const pieceCount = Math.max(2, Math.min(5, Number(eventObject.target.value) || 4));
+      const dragDropConfigObject = this.ensureDragDropSettings(currentSlideObject);
+      dragDropConfigObject.zoneCount = pieceCount;
+      dragDropConfigObject.zoneLabels = Array.from({ length: pieceCount }, (_, index) => String(index + 1));
+      dragDropConfigObject.shuffleOnLaunch = true;
+      this.resizeAnswerArray(currentSlideObject, pieceCount);
+      this.rerenderAndSave(true);
+      return;
+    }
+
+    if (eventObject.target.dataset.matchCount !== undefined) {
+      const pairCount = Math.max(2, Math.min(5, Number(eventObject.target.value) || 4));
+      const matchConfig = this.ensureMatchPairsArrays(currentSlideObject);
+      matchConfig.pairCount = pairCount;
+      matchConfig.rightItems = matchConfig.rightItems.slice(0, pairCount);
+      matchConfig.rightImages = matchConfig.rightImages.slice(0, pairCount);
+      matchConfig.shuffleInGame = true;
+      this.resizeAnswerArray(currentSlideObject, pairCount);
+      this.rerenderAndSave(true);
+      return;
+    }
+
+    if (eventObject.target.dataset.matchExtrasCount !== undefined) {
+      const extrasCount = Math.max(0, Math.min(3, Number(eventObject.target.value) || 0));
+      const matchConfig = this.ensureMatchPairsArrays(currentSlideObject);
+      matchConfig.extras = Array.from({ length: extrasCount }, (_, index) => matchConfig.extras[index] || '');
+      this.rerenderAndSave();
+      return;
+    }
+
     if (eventObject.target.dataset.answerCountSelect !== undefined) {
       const requiredAnswerCountNumber = Number(eventObject.target.value || 4);
-      if (![2, 4, 6].includes(requiredAnswerCountNumber)) return;
+      if (!Number.isInteger(requiredAnswerCountNumber) || requiredAnswerCountNumber < 2 || requiredAnswerCountNumber > 6) return;
 
       this.resizeAnswerArray(currentSlideObject, requiredAnswerCountNumber);
       this.canvasRenderer.render();
@@ -1014,8 +1328,12 @@ export class CanvasInteractions {
       const selectedAudioFileObject = eventObject.target.files?.[0];
       if (!selectedAudioFileObject) return;
 
-      const uploadedAudioDataUrl = await this.fileToDataUrl(selectedAudioFileObject);
-      this.applyAudioValue(targetAudioType, uploadedAudioDataUrl);
+      try {
+        const uploadedAudioUrl = await this.uploadFileToServer(selectedAudioFileObject, 'audio', eventObject.target.dataset.audioCategory || 'question');
+        this.applyAudioValue(targetAudioType, uploadedAudioUrl);
+      } catch (error) {
+        window.alert(error.message);
+      }
       return;
     }
   };
@@ -1030,7 +1348,8 @@ export class CanvasInteractions {
         eventObject.target.dataset.mediaLinkUrl !== undefined ||
         eventObject.target.dataset.mediaLinkLabel !== undefined
     ) {
-      this.canvasRenderer.render();
+      // Nu redesenăm tot canvasul la ieșirea din câmp: altfel câmpul pe care utilizatorul
+      // tocmai a dat click (ex. răspunsul 1) este înlocuit și pierde focusul.
       this.slideRenderer.renderSlides();
       this.storage.save();
     }

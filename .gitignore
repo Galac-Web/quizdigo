@@ -1,0 +1,10 @@
+# Secrete – nu se urcă niciodată în git
+.env
+.env.*
+!.env.example
+
+# Jurnale și fișiere generate
+*.log
+deploy.log
+tmp/cache/
+public/uploads/quiz-builder/logs/

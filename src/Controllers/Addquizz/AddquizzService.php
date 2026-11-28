@@ -8,6 +8,23 @@ use Exception;
 
 class AddquizzService
 {
+    /** Înlocuiește &nbsp; / U+00A0 cu spațiu în toate textele (nu atinge URL-urile). */
+    public static function cleanStrings($value, string $key = '')
+    {
+        if (is_array($value)) {
+            foreach ($value as $childKey => $childValue) {
+                $value[$childKey] = self::cleanStrings($childValue, (string)$childKey);
+            }
+            return $value;
+        }
+        if (is_string($value) && !preg_match('/url|src|image|background|data/i', $key)) {
+            $value = str_ireplace(['&nbsp;', '&#160;', '&#xa0;'], ' ', $value);
+            $value = str_replace("\u{00A0}", ' ', $value);
+            $value = preg_replace('/[ \t]{2,}/u', ' ', $value) ?? $value;
+        }
+        return $value;
+    }
+
     public function saveQuiz(array $payload, int $idUser): array
     {
         if ($idUser <= 0) {
@@ -17,6 +34,9 @@ class AddquizzService
         if (empty($payload)) {
             throw new Exception('Date invalide.');
         }
+
+        // &nbsp; și spațiile neseparabile devin spații normale (în joc apărea „numele&nbsp;”)
+        $payload = self::cleanStrings($payload);
 
         $settings = $payload['settings'] ?? [];
         $slides   = $payload['slides'] ?? [];
@@ -34,9 +54,20 @@ class AddquizzService
             ? (int)$payload['id_folder']
             : null;
 
-        $quizTitle = !empty($settings['title'])
-            ? trim((string)$settings['title'])
-            : (!empty($slides[0]['title']) ? trim((string)$slides[0]['title']) : 'Quiz fără titlu');
+        // Fără „Quiz fără titlu” în listă: titlul setat, altfel prima întrebare, altfel „Draft” cu data.
+        $quizTitle = trim((string)($settings['title'] ?? ''));
+        if ($quizTitle === '') {
+            foreach ($slides as $slideItem) {
+                $candidate = trim(strip_tags((string)($slideItem['title'] ?? '')));
+                if ($candidate !== '') {
+                    $quizTitle = mb_substr($candidate, 0, 120);
+                    break;
+                }
+            }
+        }
+        if ($quizTitle === '') {
+            $quizTitle = 'Draft ' . date('d.m.Y H:i');
+        }
 
         $visibility = !empty($settings['visibility']) ? (string)$settings['visibility'] : 'private';
         $lang       = !empty($settings['lang']) ? (string)$settings['lang'] : 'ro';

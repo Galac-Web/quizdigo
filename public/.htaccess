@@ -72,9 +72,12 @@ form-action 'self'"
   Header always set Referrer-Policy "strict-origin-when-cross-origin"
 
   # CORS (atenție: '*' e OK doar dacă chiar ai nevoie public API)
-  Header set Access-Control-Allow-Origin "*"
-  Header set Access-Control-Allow-Methods "GET, POST, OPTIONS"
-  Header set Access-Control-Allow-Headers "Content-Type, Authorization"
+  # CORS doar pentru domeniile proprii (nu „*”)
+  SetEnvIf Origin "^https://(www\.)?quizdigo\.(com|live)$" QD_ORIGIN=$0
+  Header set Access-Control-Allow-Origin "%{QD_ORIGIN}e" env=QD_ORIGIN
+  Header set Access-Control-Allow-Methods "GET, POST, OPTIONS" env=QD_ORIGIN
+  Header set Access-Control-Allow-Headers "Content-Type, Authorization" env=QD_ORIGIN
+  Header merge Vary "Origin"
 </IfModule>
 
 # =================================================
@@ -82,11 +85,11 @@ form-action 'self'"
 # =================================================
 # Dacă eroarea 500 persistă, comentează liniile de mai jos cu #
 <IfModule mod_php7.c>
-    php_flag display_errors on
+    php_flag display_errors off
     php_flag log_errors on
 </IfModule>
 <IfModule mod_php.c>
-    php_flag display_errors on
+    php_flag display_errors off
     php_flag log_errors on
 </IfModule>
 
@@ -100,7 +103,7 @@ Options -Indexes
   Deny from all
 </Files>
 
-<FilesMatch "\.(env|ini|log|sh|bak|sql)$">
+<FilesMatch "^\.|\.(env|ini|log|sh|bak|sql)$">
   Order allow,deny
   Deny from all
 </FilesMatch>

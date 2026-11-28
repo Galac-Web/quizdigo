@@ -11,13 +11,27 @@ header_remove('X-Powered-By');
 /* =========================
    CONFIG
 ========================= */
-$dbHost = 'localhost';
-$dbName = 'lilit2';
-$dbUser = 'lilit2';
-$dbPass = 'aM1xN7kS3w';
+require_once __DIR__ . '/config/env.php';
+$dbCred = qd_db_credentials();
+$dbHost = $dbCred['host'];
+$dbName = $dbCred['name'];
+$dbUser = $dbCred['user'];
+$dbPass = $dbCred['pass'];
 
-$openAiApiKey = getenv('OPENAI_API_KEY') ?: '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';
-$openAiModel  = 'gpt-5.4';
+/*
+ * Furnizor AI:
+ *   AI_PROVIDER=ollama  (implicit) – model local (Llama) pe serverul propriu; textul quiz-urilor
+ *                                    nu pleacă pe internet.
+ *   AI_PROVIDER=openai             – API extern (necesită OPENAI_API_KEY în .env).
+ * Cheile NU se scriu în cod.
+ */
+$aiProvider   = strtolower((string)qd_env('AI_PROVIDER', 'ollama'));
+$ollamaUrl    = rtrim((string)qd_env('OLLAMA_URL', 'http://127.0.0.1:11434'), '/');
+$ollamaModel  = (string)qd_env('OLLAMA_MODEL', 'llama3.1:8b');
+$openAiApiKey = (string)qd_env('OPENAI_API_KEY', '');
+$openAiModel  = (string)qd_env('OPENAI_MODEL', 'gpt-4o-mini');
+$aiMaxConcurrent = max(1, (int)qd_env('AI_MAX_CONCURRENT', '1'));
+$aiQueueWait     = max(5, (int)qd_env('AI_QUEUE_WAIT_SECONDS', '120'));
 
 /* imagini default */
 $themePool = [
@@ -224,6 +238,125 @@ function ai_call_openai(string $apiKey, string $model, array $payload): array
     }
 
     return $decoded;
+}
+
+
+/* =========================
+   AI LOCAL (Ollama / Llama) + COADĂ + JURNAL TOKENI
+========================= */
+
+/**
+ * Coadă simplă: maximum $maxConcurrent generări simultan (implicit 1), restul așteaptă.
+ * Previne căderea serverului când mulți utilizatori generează deodată.
+ * Returnează resursa de lock (se eliberează la final sau automat la terminarea scriptului).
+ */
+function ai_queue_acquire(int $maxConcurrent, int $waitSeconds)
+{
+    $dir = sys_get_temp_dir() . '/quizdigo_ai_queue';
+    if (!is_dir($dir)) {
+        @mkdir($dir, 0775, true);
+    }
+    $deadline = time() + $waitSeconds;
+    do {
+        for ($slot = 0; $slot < $maxConcurrent; $slot++) {
+            $fh = fopen($dir . '/slot_' . $slot . '.lock', 'c');
+            if ($fh && flock($fh, LOCK_EX | LOCK_NB)) {
+                return $fh;
+            }
+            if ($fh) {
+                fclose($fh);
+            }
+        }
+        usleep(500000);
+    } while (time() < $deadline);
+
+    throw new RuntimeException('Asistentul AI este ocupat cu alte generări. Încearcă din nou peste un minut.');
+}
+
+function ai_queue_release($fh): void
+{
+    if (is_resource($fh)) {
+        flock($fh, LOCK_UN);
+        fclose($fh);
+    }
+}
+
+/**
+ * Apel către Ollama (model local). Folosește ieșire structurată (JSON schema).
+ * Returnează ['text' => string, 'usage' => ['prompt_tokens'=>int,'completion_tokens'=>int]].
+ */
+function ai_call_ollama(string $baseUrl, string $model, string $systemPrompt, string $userPrompt, array $schema): array
+{
+    $payload = [
+        'model' => $model,
+        'stream' => false,
+        'format' => $schema,
+        'options' => ['temperature' => 0.4],
+        'messages' => [
+            ['role' => 'system', 'content' => $systemPrompt],
+            ['role' => 'user', 'content' => $userPrompt],
+        ],
+    ];
+
+    $ch = curl_init($baseUrl . '/api/chat');
+    curl_setopt_array($ch, [
+        CURLOPT_POST => true,
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_TIMEOUT => 600,
+        CURLOPT_HTTPHEADER => ['Content-Type: application/json'],
+        CURLOPT_POSTFIELDS => json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+    ]);
+    $raw = curl_exec($ch);
+    if ($raw === false) {
+        $err = curl_error($ch);
+        curl_close($ch);
+        throw new RuntimeException('Asistentul AI local nu răspunde (Ollama): ' . $err);
+    }
+    $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+
+    $decoded = json_decode((string)$raw, true);
+    if ($httpCode >= 400 || !is_array($decoded)) {
+        throw new RuntimeException('Eroare model local: ' . (is_array($decoded) ? ($decoded['error'] ?? $raw) : $raw));
+    }
+
+    return [
+        'text' => (string)($decoded['message']['content'] ?? ''),
+        'usage' => [
+            'prompt_tokens' => (int)($decoded['prompt_eval_count'] ?? 0),
+            'completion_tokens' => (int)($decoded['eval_count'] ?? 0),
+        ],
+    ];
+}
+
+/** Jurnal consum AI: tokeni pe fiecare sesiune de generare (pentru raportul „Consum AI”). */
+function ai_log_usage(PDO $pdo, int $idUser, string $provider, string $model, array $usage, string $source, ?int $quizId, float $seconds): void
+{
+    try {
+        $pdo->exec("CREATE TABLE IF NOT EXISTS ai_usage_log (
+            id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+            id_user INT NOT NULL,
+            provider VARCHAR(32) NOT NULL,
+            model VARCHAR(128) NOT NULL,
+            source VARCHAR(32) NOT NULL DEFAULT '',
+            id_quiz INT NULL,
+            prompt_tokens INT NOT NULL DEFAULT 0,
+            completion_tokens INT NOT NULL DEFAULT 0,
+            total_tokens INT NOT NULL DEFAULT 0,
+            duration_seconds DECIMAL(8,2) NOT NULL DEFAULT 0,
+            created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            KEY idx_user_date (id_user, created_at)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
+        $prompt = (int)($usage['prompt_tokens'] ?? 0);
+        $completion = (int)($usage['completion_tokens'] ?? 0);
+        $stmt = $pdo->prepare('INSERT INTO ai_usage_log
+            (id_user, provider, model, source, id_quiz, prompt_tokens, completion_tokens, total_tokens, duration_seconds)
+            VALUES (?,?,?,?,?,?,?,?,?)');
+        $stmt->execute([$idUser, $provider, $model, $source, $quizId, $prompt, $completion, $prompt + $completion, round($seconds, 2)]);
+    } catch (Throwable $e) {
+        error_log('ai_log_usage: ' . $e->getMessage());
+    }
 }
 
 function ai_extract_output_text(array $response): string
@@ -559,8 +692,8 @@ try {
         throw new RuntimeException('Utilizator nelogat.');
     }
 
-    if (($openAiApiKey === '') || ($openAiApiKey === 'PUNE_AICI_OPENAI_API_KEY')) {
-        throw new RuntimeException('Cheia OpenAI nu este setată.');
+    if ($aiProvider === 'openai' && $openAiApiKey === '') {
+        throw new RuntimeException('AI_PROVIDER=openai, dar OPENAI_API_KEY nu este setat în .env.');
     }
 
     $action = trim((string)($_POST['action'] ?? ''));
@@ -731,12 +864,30 @@ PROMPT;
         ]
     ];
 
-    $response = ai_call_openai($openAiApiKey, $openAiModel, $payload);
-    $outputText = ai_extract_output_text($response);
+    $startedAt = microtime(true);
+    $queueLock = ai_queue_acquire($aiMaxConcurrent, $aiQueueWait);
+    try {
+        if ($aiProvider === 'openai') {
+            $response = ai_call_openai($openAiApiKey, $openAiModel, $payload);
+            $outputText = ai_extract_output_text($response);
+            $usage = [
+                'prompt_tokens' => (int)($response['usage']['input_tokens'] ?? 0),
+                'completion_tokens' => (int)($response['usage']['output_tokens'] ?? 0),
+            ];
+            $usedModel = $openAiModel;
+        } else {
+            $local = ai_call_ollama($ollamaUrl, $ollamaModel, $systemPrompt, $userPrompt, $schema);
+            $outputText = $local['text'];
+            $usage = $local['usage'];
+            $usedModel = $ollamaModel;
+        }
+    } finally {
+        ai_queue_release($queueLock);
+    }
 
     $quizData = json_decode($outputText, true);
     if (!is_array($quizData)) {
-        throw new RuntimeException('OpenAI nu a întors JSON valid.');
+        throw new RuntimeException('Asistentul AI nu a întors un quiz valid. Încearcă din nou.');
     }
 
     $quizData = ai_normalize_generated_quiz(
@@ -748,6 +899,7 @@ PROMPT;
 
     $pdo = ai_db($dbHost, $dbName, $dbUser, $dbPass);
     $saved = ai_save_quiz($pdo, (int)$_SESSION['user_id'], $quizData);
+    ai_log_usage($pdo, (int)$_SESSION['user_id'], $aiProvider, $usedModel, $usage, $source, (int)$saved['id_quiz'], microtime(true) - $startedAt);
 
     ai_json_response([
         'success' => true,
@@ -755,6 +907,7 @@ PROMPT;
         'id_quiz' => $saved['id_quiz'],
         'randomn_id' => $saved['randomn_id'],
         'quiz_title' => $quizData['settings']['title'] ?? 'Quiz AI',
+        'tokens' => (int)$usage['prompt_tokens'] + (int)$usage['completion_tokens'],
         'redirect' => '/public/addquizz?id=' . $saved['id_quiz']
     ]);
 } catch (Throwable $e) {

@@ -1,3 +1,4 @@
+import { computeQuestionScore, getScoreMode, parseTimerSeconds, resolveScoreModeId } from './ScoringEngine.js';
 
 import { COLORS, CONFIG_PATHS, STOCK_IMAGES } from './constants.js';
 import { CanvasPresetManager } from './CanvasPresetManager.js';
@@ -31,7 +32,7 @@ export class QuizStore {
         wrongSound: '',
         gongStartUrl: '',
         gongEndUrl: '',
-        scoreBase: 1000,
+        scoreBase: 100,
         revealMode: 'original',
         mode: 'single',
         screenshotEnabled: true,
@@ -226,7 +227,7 @@ export class QuizStore {
         wrongSound: '',
         gongStartUrl: '',
         gongEndUrl: '',
-        scoreBase: 1000,
+        scoreBase: 100,
         revealMode: 'original',
         mode: 'single',
         screenshotEnabled: true,
@@ -263,13 +264,14 @@ export class QuizStore {
   getDefaultQuestionLimits() {
     return {
       questionTextMaxLength: 130,
-      answerTextMaxLength: 80,
+      answerTextMaxLength: 130,
     };
   }
 
   getDefaultScoringSettings() {
     return {
-      basePoints: 1000,
+      mode: 'points_100',
+      basePoints: 100,
       speedBonus: {
         enabled: true,
         percent: 50,
@@ -317,17 +319,29 @@ export class QuizStore {
   getDefaultDragDropSettings() {
     return {
       zoneCount: 4,
-      zoneLabels: ['Zona 1', 'Zona 2', 'Zona 3', 'Zona 4'],
+      zoneLabels: ['1', '2', '3', '4'],
       previewAssignments: {},
+      shuffleOnLaunch: true,
     };
   }
 
   getDefaultMatchPairsSettings() {
     return {
       pairCount: 4,
-      rightItems: ['Tinta 1', 'Tinta 2', 'Tinta 3', 'Tinta 4'],
+      rightItems: ['', '', '', ''],
+      rightImages: ['', '', '', ''],
+      extras: [],
+      shuffleInGame: true,
       previewPairs: {},
       activeLeftIndex: null,
+    };
+  }
+
+  getDefaultFillBlankSettings() {
+    return {
+      text: '',
+      distractors: [],
+      shuffleInGame: true,
     };
   }
 
@@ -412,13 +426,17 @@ export class QuizStore {
     const questionTypeConfigurationObject = this.getQuestionTypeConfig(currentTypeIdentifier);
     const commonScoringObject = this.getCommonConfig()?.defaults?.scoring || {};
 
+    const slideScoringObject = slideObject?.settings?.scoring || {};
+    const modeId = resolveScoreModeId({
+      mode: slideScoringObject.mode ?? questionTypeConfigurationObject?.settings?.scoring?.mode ?? commonScoringObject?.mode,
+      basePoints: slideScoringObject.basePoints ?? questionTypeConfigurationObject?.settings?.scoring?.basePoints ?? commonScoringObject?.basePoints,
+      doubleStandard: slideScoringObject.doubleStandard,
+      noPoints: slideScoringObject.noPoints,
+    });
+
     return {
-      basePoints: Number(
-        slideObject?.settings?.scoring?.basePoints ??
-        questionTypeConfigurationObject?.settings?.scoring?.basePoints ??
-        commonScoringObject?.basePoints ??
-        1000
-      ),
+      mode: modeId,
+      basePoints: getScoreMode(modeId).basePoints,
       speedBonus: {
         enabled: !!(
           slideObject?.settings?.scoring?.speedBonus?.enabled ??
@@ -454,25 +472,19 @@ export class QuizStore {
   }
 
   calculateEvaluationPoints(slideObject, isCorrect, elapsedSeconds = 0) {
+    // Același calcul ca în joc (ScoringEngine.js / ScoringEngine.php).
     const scoringObject = this.getEffectiveScoringSettings(slideObject);
-    const basePointsValue = Number(scoringObject.basePoints || 0);
-    let scoreAwardedValue = 0;
-    let penaltyAppliedValue = 0;
-
-    if (isCorrect) {
-      scoreAwardedValue = basePointsValue;
-      if (scoringObject.speedBonus.enabled && elapsedSeconds <= Number(scoringObject.speedBonus.withinSeconds || 0)) {
-        scoreAwardedValue += Math.round(basePointsValue * (Number(scoringObject.speedBonus.percent || 0) / 100));
-      }
-    } else if (scoringObject.wrongAnswerPenalty.enabled) {
-      if (scoringObject.wrongAnswerPenalty.mode === 'equal_to_correct') {
-        penaltyAppliedValue = basePointsValue;
-      }
-    }
+    const timeLimitSeconds = parseTimerSeconds(slideObject?.settings?.timer?.selected, 20);
+    const result = computeQuestionScore({
+      correct: !!isCorrect,
+      secondsElapsed: elapsedSeconds,
+      timeLimitSeconds,
+      scoring: scoringObject,
+    });
 
     return {
-      scoreAwarded: scoreAwardedValue,
-      penaltyApplied: penaltyAppliedValue,
+      scoreAwarded: Math.max(0, result.points),
+      penaltyApplied: result.penalty,
     };
   }
 
@@ -484,7 +496,7 @@ export class QuizStore {
     const interactionObject = this.getInteractionConfigForSlide(slideObject);
     const runtimeStateObject = this.ensureInteractionRuntimeState(slideObject);
     const nowTimestamp = Date.now();
-    const elapsedSeconds = Math.max(0, Math.round((nowTimestamp - Number(runtimeStateObject.startedAt || nowTimestamp)) / 1000));
+    const elapsedSeconds = Math.max(0, (nowTimestamp - Number(runtimeStateObject.startedAt || nowTimestamp)) / 1000);
 
     let isCorrect = null;
     let messageText = 'Interactie neconfigurata.';
@@ -638,8 +650,10 @@ export class QuizStore {
 
   ensureStringListLength(inputList = [], requiredLength = 0, labelPrefix = 'Item') {
     const normalizedList = Array.from({ length: requiredLength }, (_, itemIndex) => {
+      // Fără texte de umplutură („Tinta 1”, „Zona 1”): câmpurile goale rămân goale.
       const existingValue = Array.isArray(inputList) ? inputList[itemIndex] : '';
-      return String(existingValue || `${labelPrefix} ${itemIndex + 1}`);
+      const text = String(existingValue ?? '');
+      return new RegExp(`^${labelPrefix} \\d+$`).test(text) ? '' : text;
     });
 
     return normalizedList;
@@ -700,6 +714,30 @@ export class QuizStore {
         widget: 'dropzones',
         sourceRole: 'answers',
         targetRole: 'dropzone',
+        confirmButton: true,
+        autoEvaluate: false,
+        notes: '',
+      };
+    }
+
+    if (typeId === 'match-pairs') {
+      return {
+        type: 'match_pairs',
+        widget: 'match_columns',
+        sourceRole: 'answers',
+        targetRole: 'answers',
+        confirmButton: true,
+        autoEvaluate: false,
+        notes: '',
+      };
+    }
+
+    if (typeId === 'fill-blank') {
+      return {
+        type: 'fill_blank',
+        widget: 'word_bank',
+        sourceRole: 'description',
+        targetRole: 'none',
         confirmButton: true,
         autoEvaluate: false,
         notes: '',
@@ -790,6 +828,11 @@ export class QuizStore {
       ...this.getDefaultTextEntrySettings(),
       ...(normalizedSlideObject.settings.textEntry || {}),
     };
+    // Răspuns deschis: max. 5 variante acceptate, fiecare max. 20 de caractere.
+    normalizedSlideObject.settings.textEntry.acceptedAnswers = (Array.isArray(normalizedSlideObject.settings.textEntry.acceptedAnswers)
+      ? normalizedSlideObject.settings.textEntry.acceptedAnswers : [])
+      .slice(0, 5).map((item) => String(item ?? '').slice(0, 20));
+    normalizedSlideObject.settings.textEntry.maxLength = 20;
     normalizedSlideObject.settings.sliderConfig = {
       ...this.getDefaultSliderSettings(),
       ...(normalizedSlideObject.settings.sliderConfig || {}),
@@ -812,7 +855,8 @@ export class QuizStore {
       ...this.getDefaultDragDropSettings(),
       ...(normalizedSlideObject.settings.dragDropConfig || {}),
     };
-    normalizedSlideObject.settings.dragDropConfig.zoneCount = Number(normalizedSlideObject.settings.dragDropConfig?.zoneCount ?? 4) || 4;
+    // Puzzle: 2–5 piese.
+    normalizedSlideObject.settings.dragDropConfig.zoneCount = Math.max(2, Math.min(5, Number(normalizedSlideObject.settings.dragDropConfig?.zoneCount ?? 4) || 4));
     normalizedSlideObject.settings.dragDropConfig.zoneLabels = this.ensureStringListLength(
       normalizedSlideObject.settings.dragDropConfig.zoneLabels,
       normalizedSlideObject.settings.dragDropConfig.zoneCount,
@@ -827,12 +871,21 @@ export class QuizStore {
       ...this.getDefaultMatchPairsSettings(),
       ...(normalizedSlideObject.settings.matchPairsConfig || {}),
     };
-    normalizedSlideObject.settings.matchPairsConfig.pairCount = Number(normalizedSlideObject.settings.matchPairsConfig?.pairCount ?? 4) || 4;
-    normalizedSlideObject.settings.matchPairsConfig.rightItems = this.ensureStringListLength(
-      normalizedSlideObject.settings.matchPairsConfig.rightItems,
-      normalizedSlideObject.settings.matchPairsConfig.pairCount,
-      'Tinta'
-    );
+    // Potrivire perechi: 2–5 perechi corecte + max. 3 răspunsuri în plus.
+    const matchConfigRef = normalizedSlideObject.settings.matchPairsConfig;
+    matchConfigRef.pairCount = Math.max(2, Math.min(5, Number(matchConfigRef.pairCount ?? 4) || 4));
+    matchConfigRef.rightItems = Array.from({ length: matchConfigRef.pairCount }, (_, index) => {
+      const value = Array.isArray(matchConfigRef.rightItems) ? matchConfigRef.rightItems[index] : '';
+      return /^Tinta \d+$/.test(String(value || '')) ? '' : String(value ?? '');
+    });
+    matchConfigRef.rightImages = Array.from({ length: matchConfigRef.pairCount }, (_, index) => String((Array.isArray(matchConfigRef.rightImages) ? matchConfigRef.rightImages[index] : '') || ''));
+    matchConfigRef.extras = (Array.isArray(matchConfigRef.extras) ? matchConfigRef.extras : []).slice(0, 3).map((item) => String(item ?? ''));
+    matchConfigRef.shuffleInGame = true;
+
+    normalizedSlideObject.settings.fillBlankConfig = {
+      ...this.getDefaultFillBlankSettings(),
+      ...(normalizedSlideObject.settings.fillBlankConfig || {}),
+    };
     normalizedSlideObject.settings.matchPairsConfig.previewPairs =
       typeof normalizedSlideObject.settings.matchPairsConfig.previewPairs === 'object' &&
       normalizedSlideObject.settings.matchPairsConfig.previewPairs !== null
@@ -883,7 +936,7 @@ export class QuizStore {
         ];
       }
 
-      if (interactionType === 'text_input' || interactionType === 'slider' || interactionType === 'hotspot') {
+      if (interactionType === 'text_input' || interactionType === 'slider' || interactionType === 'hotspot' || interactionType === 'fill_blank') {
         existingAnswersCollection = [];
       }
 
@@ -903,7 +956,7 @@ export class QuizStore {
         return this.normalizeAnswerObject(singleAnswerObject, answerIndex);
       });
 
-      if (!normalizedSlideObject.answers.length && !['text_input', 'slider', 'hotspot'].includes(interactionType)) {
+      if (!normalizedSlideObject.answers.length && !['text_input', 'slider', 'hotspot', 'fill_blank'].includes(interactionType)) {
         normalizedSlideObject.answers = this.createQuizAnswers(normalizedSlideObject.settings.answerPresentation.answerCount || 4);
       }
 
@@ -1187,7 +1240,7 @@ export class QuizStore {
     if (!slide || slide.type !== 'quiz') return false;
 
     const normalizedAnswerCount = Number(requestedAnswerCount);
-    if (![2, 4, 6].includes(normalizedAnswerCount)) return false;
+    if (!Number.isInteger(normalizedAnswerCount) || normalizedAnswerCount < 2 || normalizedAnswerCount > 6) return false;
 
     const existingAnswersCollection = Array.isArray(slide.answers) ? slide.answers : [];
     const resizedAnswersCollection = [];
@@ -1421,7 +1474,7 @@ export class QuizStore {
         ? 2
         : (configuredSettings.answerCount || slide.settings?.answerPresentation?.answerCount || 4)
     );
-    const normalizedAnswerCount = [2, 4, 6].includes(configuredAnswerCount) ? configuredAnswerCount : 4;
+    const normalizedAnswerCount = (configuredAnswerCount >= 2 && configuredAnswerCount <= 6) ? configuredAnswerCount : 4;
 
     if (configuredSettings.themeId) {
       const configuredTheme = this.getThemeById(configuredSettings.themeId);

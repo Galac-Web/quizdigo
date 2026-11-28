@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/config/env.php';
 session_start();
 header('Content-Type: application/json');
 
@@ -20,10 +21,10 @@ if (!$data) {
 }
 
 // 3. Conexiune DB
-$host = 'localhost';
-$db   = 'lilit2';
-$user = 'lilit2';
-$pass = 'aM1xN7kS3w';
+$host = qd_db_credentials()['host'];
+$db   = qd_db_credentials()['name'];
+$user = qd_db_credentials()['user'];
+$pass = qd_db_credentials()['pass'];
 $charset = 'utf8mb4';
 
 $dsn = "mysql:host=$host;dbname=$db;charset=$charset";
@@ -41,7 +42,7 @@ try {
 
     // Titlul din setările noi (sau fallback la primul slide)
     $quiz_title = !empty($data['settings']['title']) ? $data['settings']['title'] :
-        (!empty($data['slides'][0]['title']) ? $data['slides'][0]['title'] : 'Quiz fără titlu');
+        (!empty($data['slides'][0]['title']) ? $data['slides'][0]['title'] : 'Draft ' . date('d.m.Y H:i'));
 
     $quiz_content = json_encode($data);
 

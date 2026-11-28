@@ -1,8 +1,9 @@
 <?php
+require_once __DIR__ . '/config/env.php';
 session_start();
 header('Content-Type: application/json');
 $id_user = $_SESSION['user_id'];
-$pdo = new PDO("mysql:host=localhost;dbname=lilit2;charset=utf8mb4", "lilit2", "aM1xN7kS3w");
+$pdo = new PDO(qd_dsn(), qd_db_credentials()['user'], qd_db_credentials()['pass']);
 
 $action = $_POST['action'] ?? '';
 $id = intval($_POST['id'] ?? 0);

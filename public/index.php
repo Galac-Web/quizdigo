@@ -77,6 +77,25 @@ $path   = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?? '/';
 $perm->guard($method, $path);
 
 // ============================
+// PLĂȚI ASCUNSE (FEATURE_PAYMENTS=false în .env)
+// ============================
+// Până există firmă înregistrată, paginile de plăți / abonamente / Free-Premium nu se afișează.
+// Codul rămâne; utilizatorul vede doar că opțiunea este în dezvoltare.
+require_once __DIR__ . '/../config/env.php';
+if (!qd_feature('payments') && in_array(rtrim($path, '/'), qd_payment_paths(), true)) {
+    http_response_code(200);
+    echo '<!doctype html><html lang="ro"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+        . '<title>În dezvoltare – QuizDigo</title></head>'
+        . '<body style="margin:0;font-family:system-ui,sans-serif;background:#f6f8fc;color:#1f2937;display:grid;place-items:center;min-height:100vh">'
+        . '<div style="max-width:520px;margin:16px;background:#fff;border:1px solid #dbe5f3;border-radius:20px;padding:28px;text-align:center">'
+        . '<h1 style="margin:0 0 8px;color:#0f2f57;font-size:24px">Planuri și plăți – în dezvoltare</h1>'
+        . '<p style="margin:0 0 18px">Opțiunile de abonament vor fi disponibile în curând. Până atunci poți folosi toate funcțiile disponibile fără plată.</p>'
+        . '<a href="/public/librari" style="display:inline-block;background:#2e85c7;color:#fff;border-radius:10px;padding:10px 18px;text-decoration:none;font-weight:700">Înapoi la quiz-uri</a>'
+        . '</div></body></html>';
+    exit;
+}
+
+// ============================
 // GENERARE MENIU DIN BD
 // ============================
 
@@ -84,7 +103,7 @@ $perm->guard($method, $path);
 $role = $_SESSION['role'] ?? 'guest';
 
 // array pentru suprascrieri — poți adăuga, elimina sau redenumi itemi din meniu dinamic
-$overrides = [];
+$overrides = qd_feature('payments') ? [] : ['deny_nav' => qd_payment_paths()];
 
 // Obținem lista de itemi pe care rolul are voie să-i vadă în meniu
 // (nu arbore încă, doar flat list)

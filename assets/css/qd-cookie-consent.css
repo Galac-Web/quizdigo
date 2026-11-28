@@ -1,0 +1,65 @@
+/* QuizDigo – banner cookie-uri */
+.qd-cc {
+  position: fixed;
+  left: 16px;
+  right: 16px;
+  bottom: 16px;
+  z-index: 100000;
+  display: flex;
+  justify-content: center;
+  font-family: inherit;
+}
+.qd-cc-box {
+  width: 100%;
+  max-width: 720px;
+  max-height: calc(100vh - 32px);
+  overflow: auto;
+  background: #ffffff;
+  color: #1f2937;
+  border: 1px solid #dbe5f3;
+  border-radius: 20px;
+  box-shadow: 0 20px 50px rgba(15, 23, 42, .18);
+  padding: 20px 22px;
+}
+.qd-cc-box h2 {
+  font-size: 18px;
+  font-weight: 800;
+  margin: 0 0 8px;
+  color: #0f2f57;
+}
+.qd-cc-box p {
+  font-size: 14px;
+  line-height: 1.5;
+  margin: 0 0 12px;
+}
+.qd-cc-box a { color: #2e85c7; text-decoration: underline; }
+.qd-cc-row {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 10px 0;
+  border-top: 1px solid #eef2f7;
+  cursor: pointer;
+}
+.qd-cc-row input { margin-top: 4px; width: 18px; height: 18px; flex: 0 0 auto; accent-color: #2e85c7; }
+.qd-cc-row span { display: flex; flex-direction: column; gap: 2px; }
+.qd-cc-row strong { font-size: 14px; }
+.qd-cc-row em { font-weight: 400; color: #64748b; font-style: normal; }
+.qd-cc-row small { font-size: 13px; color: #475569; line-height: 1.45; }
+.qd-cc-note { font-size: 13px !important; color: #475569; border-top: 1px solid #eef2f7; padding-top: 10px; }
+.qd-cc-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.qd-cc-btn {
+  border-radius: 10px;
+  padding: 10px 16px;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  border: 1px solid #2e85c7;
+}
+.qd-cc-btn[hidden] { display: none; }
+.qd-cc-primary { background: #2e85c7; color: #fff; }
+.qd-cc-ghost { background: #fff; color: #2e85c7; }
+@media (max-width: 520px) {
+  .qd-cc { left: 8px; right: 8px; bottom: 8px; }
+  .qd-cc-actions .qd-cc-btn { flex: 1 1 100%; }
+}

@@ -502,71 +502,21 @@ if ($photo === '') {
             <div class="profile-main-header">
                 <div>
                     <h1 class="profile-main-title">Editează profilul</h1>
-                    <p class="profile-main-subtitle">Actualizează informațiile generale ale utilizatorului.</p>
+                    <p class="profile-main-subtitle">E-mail, parolă, date de acces și poza de profil.</p>
                 </div>
             </div>
 
-            <form id="editProfileInfoForm">
-                <input type="hidden" name="id" value="<?= (int)$userId ?>">
-                <input type="hidden" name="randomn_id" value="<?= htmlspecialchars($randomnId) ?>">
+            <!-- Profil scurt: nu se mai colectează nume, telefon, oraș, țară sau specializare.
+                 Rămân doar e-mailul, parola, datele de acces și poza încărcată de utilizator. -->
+            <p class="profile-main-subtitle" style="margin:0 0 8px;">
+                Pentru cont folosim doar adresa de e-mail. Nu colectăm nume, telefon sau alte date personale.
+                <a href="/legal/confidentialitate.php">Politica de confidențialitate</a>
+            </p>
 
-                <div class="form-grid">
-                    <div class="form-group">
-                        <label class="form-label" for="first_name">Prenume</label>
-                        <input class="form-input" type="text" id="first_name" name="first_name" value="<?= htmlspecialchars($firstName) ?>">
-                    </div>
-
-                    <div class="form-group">
-                        <label class="form-label" for="last_name">Nume</label>
-                        <input class="form-input" type="text" id="last_name" name="last_name" value="<?= htmlspecialchars($lastName) ?>">
-                    </div>
-
-                    <div class="form-group">
-                        <label class="form-label" for="phone">Telefon</label>
-                        <input class="form-input" type="text" id="phone" name="phone" value="<?= htmlspecialchars($phone) ?>">
-                    </div>
-
-                    <div class="form-group">
-                        <label class="form-label" for="city">Oraș</label>
-                        <input class="form-input" type="text" id="city" name="city" value="<?= htmlspecialchars($city) ?>">
-                    </div>
-
-                    <div class="form-group">
-                        <label class="form-label" for="country">Țară</label>
-                        <select class="form-select" id="country" name="country">
-                            <option value="">Selectează</option>
-                            <option value="Moldova" <?= $country === 'Moldova' ? 'selected' : '' ?>>Moldova</option>
-                            <option value="România" <?= $country === 'România' ? 'selected' : '' ?>>România</option>
-                            <option value="India" <?= $country === 'India' ? 'selected' : '' ?>>India</option>
-                            <option value="United States" <?= $country === 'United States' ? 'selected' : '' ?>>United States</option>
-                        </select>
-                    </div>
-
-                    <div class="form-group">
-                        <label class="form-label" for="designation">Specializare</label>
-                        <select class="form-select" id="designation" name="designation">
-                            <option value="">Selectează</option>
-                            <option value="UI Intern" <?= $designation === 'UI Intern' ? 'selected' : '' ?>>UI Intern</option>
-                            <option value="Frontend Developer" <?= $designation === 'Frontend Developer' ? 'selected' : '' ?>>Frontend Developer</option>
-                            <option value="Backend Developer" <?= $designation === 'Backend Developer' ? 'selected' : '' ?>>Backend Developer</option>
-                            <option value="Project Manager" <?= $designation === 'Project Manager' ? 'selected' : '' ?>>Project Manager</option>
-                        </select>
-                    </div>
-                </div>
-
-                <div class="form-actions">
-                    <button type="submit" class="btn btn-primary" id="saveProfileBtn">Salvează profilul</button>
-                    <button type="button" class="btn btn-secondary" onclick="window.history.back()">Anulează</button>
-                </div>
-
-                <div id="profileAjaxMessage" class="ajax-message"></div>
-            </form>
-
-            <div class="section-divider"></div>
 
             <div class="profile-main-header">
                 <div>
-                    <h2 class="profile-main-title" style="font-size:24px;">Date de acces</h2>
+                    <h2 class="profile-main-title" style="font-size:24px;" id="password">Date de acces</h2>
                     <p class="profile-main-subtitle">Modifică emailul de login, rolul și parola.</p>
                 </div>
             </div>
@@ -714,9 +664,6 @@ if ($photo === '') {
                 console.log('Method:', 'POST');
                 console.log('TYPE PRODUCT:', typeProduct);
 
-                for (const [key, value] of formData.entries()) {
-                    console.log('FORM DATA =>', key, value);
-                }
 
                 const response = await fetch('/public/cruduserslist', {
                     method: 'POST',
@@ -728,7 +675,6 @@ if ($photo === '') {
                 console.log('CONTENT-TYPE:', response.headers.get('content-type'));
 
                 const rawText = await response.text();
-                console.log('RAW RESPONSE TEXT:', rawText);
 
                 let result = null;
                 try {

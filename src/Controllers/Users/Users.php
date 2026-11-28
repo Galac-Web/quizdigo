@@ -88,9 +88,10 @@ class Users
                 if (method_exists($this->usersService, 'registerFromGoogle')) {
                     $userId = $this->usersService->registerFromGoogle([
                         'login'      => $email,
-                        'fullname'   => $name,
-                        'nikname'    => $name,
-                        'contact'    => $email,
+                        // Doar e-mailul: numele din contul Google nu se salvează.
+                        'fullname'   => '',
+                        'nikname'    => '',
+                        'contact'    => '',
                         'connect_id' => $googleId,
                         'status'     => '1',
                         'role'       => 'user',

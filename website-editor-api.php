@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 
+require_once __DIR__ . '/config/env.php';
 header('Content-Type: application/json; charset=utf-8');
 
 /*
@@ -8,10 +9,10 @@ header('Content-Type: application/json; charset=utf-8');
 | DB CONFIG
 |--------------------------------------------------------------------------
 */
-$dbHost = 'localhost';
-$dbName = 'lilit2';
-$dbUser = 'lilit2';
-$dbPass = 'aM1xN7kS3w';
+$dbHost = qd_db_credentials()['host'];
+$dbName = qd_db_credentials()['name'];
+$dbUser = qd_db_credentials()['user'];
+$dbPass = qd_db_credentials()['pass'];
 
 /*
 |--------------------------------------------------------------------------

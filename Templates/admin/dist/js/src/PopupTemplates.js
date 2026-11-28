@@ -33,7 +33,15 @@ export class PopupTemplates {
             data-action="apply-manual-image-url"
             style="margin-top:10px;width:100%;"
           >
-            Aplica imaginea
+            Aplică imaginea
+          </button>
+        </div>
+
+        <div class="popup-section" style="margin-top:16px;">
+          <label class="label">Sau încarcă o imagine de pe calculator (JPG, PNG, WEBP, GIF – max. 10 MB)</label>
+          <input type="file" class="input" id="upload-media-file" accept="image/jpeg,image/png,image/webp,image/gif">
+          <button type="button" class="btn btn-blue" data-action="upload-media-file" style="margin-top:10px;width:100%;">
+            Încarcă imaginea
           </button>
         </div>
       `,

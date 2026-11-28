@@ -45,6 +45,7 @@ try {
 
     switch ($type) {
         case 'register_step1': {
+            $rawTermsAccepted = !empty($data['terms_accepted']);
             $service    = new UsersService();
             $controller = new Users($service);
 
@@ -52,6 +53,26 @@ try {
             // Salvăm codul în sesiune pentru a-l verifica la pasul următor
             // Sau îl poți salva în baza de date în tabelul users cu status 0
             $_SESSION['pending_email'] = $data['login'];
+
+            // Se colectează DOAR e-mailul (identificator) și parola. Nume, telefon, specialitate
+            // etc. nu se mai primesc și nu se salvează (cerință GDPR / minimizarea datelor).
+            $data = [
+                'login'    => trim((string)($data['login'] ?? '')),
+                'password' => (string)($data['password'] ?? ''),
+            ];
+            if (!filter_var($data['login'], FILTER_VALIDATE_EMAIL)) {
+                $payload = ['success' => false, 'message' => 'Introdu o adresă de e-mail validă.'];
+                $status = 422;
+                break;
+            }
+            if (empty($rawTermsAccepted)) {
+                $payload = ['success' => false, 'message' => 'Trebuie să accepți Termenii și Politica de confidențialitate.'];
+                $status = 422;
+                break;
+            }
+            $data['fullname'] = '';
+            $data['nikname']  = '';
+            $data['contact']  = '';
 
             // Datele pentru crearea profilului temporar
             $data['status'] = '0'; // Neconfirmat

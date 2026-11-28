@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/../../../../config/env.php';
 if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
@@ -11,9 +12,9 @@ if (empty($_SESSION['user_id'])) {
 $id_user = (int)$_SESSION['user_id'];
 
 /** DB */
-$dsn  = "mysql:host=localhost;dbname=lilit2;charset=utf8mb4";
-$user = "lilit2";
-$pass = "aM1xN7kS3w";
+$dsn  = qd_dsn();
+$user = qd_db_credentials()['user'];
+$pass = qd_db_credentials()['pass'];
 
 $pdo = new PDO($dsn, $user, $pass, [
     PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
@@ -85,7 +86,7 @@ $recentActivity = [];
 foreach ($quizzes as $quiz) {
     $recentActivity[] = [
         'type' => 'quiz',
-        'title' => $quiz['titlu'] ?: 'Quiz fără titlu',
+        'title' => qd_quiz_title($quiz),
         'date' => !empty($quiz['last_updated']) ? date('d.m.Y H:i', strtotime($quiz['last_updated'])) : '-'
     ];
 }
@@ -466,6 +467,10 @@ foreach ($quizzes as $quiz) {
 
     <div class="page-title">
         <h1>Dashboard</h1>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0;">
+            <a class="btn btn-primary" href="/reports_export.php?type=dashboard" style="border-radius:10px;padding:8px 14px;background:#2E85C7;color:#fff;text-decoration:none;font-weight:700;">Export KPI (Excel)</a>
+            <a class="btn btn-light" href="/reports_export.php?type=ai_usage" style="border-radius:10px;padding:8px 14px;border:1px solid #dbe5f3;color:#0f2f57;text-decoration:none;font-weight:700;">Consum AI (Excel)</a>
+        </div>
         <p>Bine ai revenit. Aici vezi rapid starea contului, quizurile și activitatea ta.</p>
     </div>
 
@@ -626,7 +631,7 @@ foreach ($quizzes as $quiz) {
                     $settings = $content['settings'] ?? [];
 
                     $coverImg = !empty($settings['themeUrl']) ? (string)$settings['themeUrl'] : '';
-                    $titluQuiz = !empty($settings['title']) ? (string)$settings['title'] : (string)($q['titlu'] ?? 'Quiz fără titlu');
+                    $titluQuiz = qd_quiz_title($q);
                     $descriere = !empty($settings['description']) ? (string)$settings['description'] : 'Nicio descriere disponibilă.';
                     $descriereShort = mb_strimwidth($descriere, 0, 110, '...');
                     $lastUpdated = !empty($q['last_updated']) ? date('d.m.Y', strtotime($q['last_updated'])) : '-';

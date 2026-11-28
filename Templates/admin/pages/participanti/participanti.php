@@ -617,7 +617,8 @@
 
         <div class="top-actions">
             <button class="btn btn-light" id="refreshBtn">Refresh</button>
-            <button class="btn btn-primary" id="exportReportBtn">Export raport</button>
+            <button class="btn btn-primary" id="exportReportBtn">Export Excel</button>
+            <a class="btn btn-light" href="/reports_export.php?type=ai_usage">Consum AI (Excel)</a>
         </div>
     </div>
 
@@ -1185,23 +1186,9 @@
         showToast('Datele demo au fost reîmprospătate.');
     });
 
+    // Export real în Excel: KPI + câți au jucat (diagramă). Raportul pe joc se descarcă din pagina quiz-ului.
     document.getElementById('exportReportBtn').addEventListener('click', () => {
-        openModal('Export raport', `
-            <p>Exportul de raport a fost pregătit în mod demo.</p>
-            <div class="modal-grid">
-                <div class="modal-card">
-                    <strong>Format</strong>
-                    Excel / PDF
-                </div>
-                <div class="modal-card">
-                    <strong>Conținut</strong>
-                    Participanți, jocuri, rapoarte și certificate
-                </div>
-            </div>
-            <div style="margin-top:18px">
-                <button class="btn btn-primary" onclick="showToast('Fișierul demo a fost exportat.')">Descarcă demo</button>
-            </div>
-        `);
+        window.location.href = '/reports_export.php?type=dashboard';
     });
 
     document.querySelectorAll('.btn-participant-view').forEach(btn => {

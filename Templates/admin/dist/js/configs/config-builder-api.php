@@ -69,7 +69,7 @@ function parseJsonBody(): array
 function normalizeAssetType(string $type): string
 {
     $type = strtolower(trim($type));
-    return in_array($type, ['image', 'audio'], true) ? $type : '';
+    return in_array($type, ['image', 'audio', 'video'], true) ? $type : '';
 }
 
 function sanitizeBaseName(string $name): string
@@ -97,13 +97,24 @@ function assetConfig(string $type): array
     if ($type === 'image') {
         return [
             'dir' => 'images',
-            'allowed' => ['jpg', 'jpeg', 'png', 'webp', 'gif', 'svg'],
+            'allowed' => ['jpg', 'jpeg', 'png', 'webp', 'gif'],
+            'max_bytes' => 10 * 1024 * 1024,
+        ];
+    }
+
+    if ($type === 'video') {
+        return [
+            'dir' => 'video',
+            'allowed' => ['mp4', 'webm'],
+            'max_bytes' => 200 * 1024 * 1024,
         ];
     }
 
     return [
         'dir' => 'audio',
-        'allowed' => ['mp3', 'wav', 'ogg', 'm4a'],
+        // MP3 recomandat (128–192 kbps). MP4 nu este acceptat ca audio (strică playerul).
+        'allowed' => ['mp3', 'ogg', 'wav'],
+        'max_bytes' => 8 * 1024 * 1024,
     ];
 }
 
@@ -116,27 +127,55 @@ function ensureDir(string $dir): void
     @chmod($dir, 0777);
 }
 
+/** Categoriile bibliotecii de muzică pentru jocul live (încarcă super-adminul). */
+function audioCategories(): array
+{
+    return ['lobby', 'intro', 'gameStart', 'gongStart', 'gongEnd', 'question', 'correct', 'wrong'];
+}
+
+function requestAudioCategory(): string
+{
+    $category = (string)($_GET['category'] ?? $_POST['category'] ?? '');
+    return in_array($category, audioCategories(), true) ? $category : 'question';
+}
+
 function listAssets(string $uploadBaseDir, string $type): array
 {
     $cfg = assetConfig($type);
     $dir = $uploadBaseDir . DIRECTORY_SEPARATOR . $cfg['dir'];
     ensureDir($dir);
 
-    $items = [];
+    // audio: fișierele stau în audio/<categorie>/; cele vechi (direct în audio/) sunt „question”
+    $paths = [];
     foreach (glob($dir . DIRECTORY_SEPARATOR . '*') ?: [] as $path) {
-        if (!is_file($path)) {
+        if (is_file($path)) {
+            $paths[] = [$path, $type === 'audio' ? 'question' : '', ''];
+        }
+    }
+    if ($type === 'audio') {
+        foreach (audioCategories() as $category) {
+            foreach (glob($dir . DIRECTORY_SEPARATOR . $category . DIRECTORY_SEPARATOR . '*') ?: [] as $path) {
+                if (is_file($path)) {
+                    $paths[] = [$path, $category, $category . '/'];
+                }
+            }
+        }
+    }
+
+    $items = [];
+    foreach ($paths as [$path, $category, $subDir]) {
+        $fileName = basename($path);
+        if ($fileName === '.htaccess') {
             continue;
         }
-
-        $fileName = basename($path);
         $items[] = [
             'name' => $fileName,
             'id' => sanitizeBaseName($fileName),
+            'label' => ucfirst(str_replace(['-', '_'], ' ', preg_replace('/-\d{8}-\d{6}-[a-f0-9]{6}$/', '', pathinfo($fileName, PATHINFO_FILENAME)) ?? $fileName)),
+            'category' => $category,
             'size' => filesize($path) ?: 0,
             'modifiedAt' => date('c', filemtime($path) ?: time()),
-            'url' => createPublicUrl('uploads/quiz-builder/' . $cfg['dir'] . '/' . $fileName),
-            'publicPath' => 'public/uploads/quiz-builder/' . $cfg['dir'] . '/' . $fileName,
-            'serverPath' => $path,
+            'url' => createPublicUrl('uploads/quiz-builder/' . $cfg['dir'] . '/' . $subDir . $fileName),
         ];
     }
 
@@ -153,6 +192,7 @@ function ensureUploadDirectories(string $uploadBaseDir): array
         $uploadBaseDir,
         $uploadBaseDir . DIRECTORY_SEPARATOR . 'images',
         $uploadBaseDir . DIRECTORY_SEPARATOR . 'audio',
+        $uploadBaseDir . DIRECTORY_SEPARATOR . 'video',
     ];
 
     $results = [];
@@ -249,7 +289,8 @@ function uploadAssets(string $uploadBaseDir, string $type): array
     }
 
     $cfg = assetConfig($type);
-    $targetDir = $uploadBaseDir . DIRECTORY_SEPARATOR . $cfg['dir'];
+    $subDir = $type === 'audio' ? requestAudioCategory() . '/' : '';
+    $targetDir = $uploadBaseDir . DIRECTORY_SEPARATOR . $cfg['dir'] . ($subDir !== '' ? DIRECTORY_SEPARATOR . rtrim($subDir, '/') : '');
     ensureDir($targetDir);
 
     $uploaded = [];
@@ -267,7 +308,20 @@ function uploadAssets(string $uploadBaseDir, string $type): array
         $ext = strtolower(pathinfo($originalName, PATHINFO_EXTENSION));
 
         if (!in_array($ext, $cfg['allowed'], true)) {
-            $errors[] = 'Extensie nepermisa pentru "' . $originalName . '".';
+            $errors[] = 'Extensie nepermisa pentru "' . $originalName . '". Permise: ' . implode(', ', $cfg['allowed']) . '.';
+            continue;
+        }
+
+        if (!empty($cfg['max_bytes']) && (int)($file['size'] ?? 0) > $cfg['max_bytes']) {
+            $errors[] = 'Fisierul "' . $originalName . '" depaseste limita de ' . round($cfg['max_bytes'] / 1048576) . ' MB.';
+            continue;
+        }
+
+        // Verificăm conținutul real (nu doar extensia)
+        $mime = function_exists('mime_content_type') ? (string)@mime_content_type($tmpName) : '';
+        if ($mime !== '' && strpos($mime, $type === 'image' ? 'image/' : ($type === 'video' ? 'video/' : 'audio/')) !== 0
+            && !($type === 'audio' && $mime === 'application/octet-stream')) {
+            $errors[] = 'Fisierul "' . $originalName . '" nu este un fisier ' . $type . ' valid (' . $mime . ').';
             continue;
         }
 
@@ -303,9 +357,8 @@ function uploadAssets(string $uploadBaseDir, string $type): array
         $uploaded[] = [
             'name' => $finalName,
             'id' => sanitizeBaseName($finalName),
-            'url' => createPublicUrl('uploads/quiz-builder/' . $cfg['dir'] . '/' . $finalName),
-            'publicPath' => 'public/uploads/quiz-builder/' . $cfg['dir'] . '/' . $finalName,
-            'serverPath' => $targetPath,
+            'url' => createPublicUrl('uploads/quiz-builder/' . $cfg['dir'] . '/' . $subDir . $finalName),
+            'category' => $type === 'audio' ? rtrim($subDir, '/') : '',
         ];
     }
 
@@ -320,7 +373,8 @@ function deleteAsset(string $uploadBaseDir, string $type, string $name): void
         respond(['success' => false, 'message' => 'Lipseste numele fisierului.'], 422);
     }
 
-    $path = $uploadBaseDir . DIRECTORY_SEPARATOR . $cfg['dir'] . DIRECTORY_SEPARATOR . $fileName;
+    $categoryDir = ($type === 'audio' && in_array((string)($_GET['category'] ?? ''), audioCategories(), true)) ? DIRECTORY_SEPARATOR . $_GET['category'] : '';
+    $path = $uploadBaseDir . DIRECTORY_SEPARATOR . $cfg['dir'] . $categoryDir . DIRECTORY_SEPARATOR . $fileName;
     if (!is_file($path)) {
         respond(['success' => false, 'message' => 'Fisierul nu exista pe server. path=' . $path], 404);
     }
@@ -812,6 +866,31 @@ function deleteQuestionTypeConfig(string $configDir, string $id): void
 
 $action = requestAction();
 $method = requestMethod();
+
+/*
+| Acces: toate acțiunile cer utilizator autentificat.
+| Biblioteca de muzică (audio) și configurația globală (teme, tipuri, ștergeri) le modifică
+| doar super-adminul (rolurile din SUPER_ADMIN_ROLES în .env).
+*/
+require_once $repoRoot . '/config/env.php';
+if (session_status() === PHP_SESSION_NONE) {
+    session_start();
+}
+$qdUserId = (int)($_SESSION['user_id'] ?? 0);
+$qdRole = strtolower((string)($_SESSION['role'] ?? ''));
+$qdSuperRoles = array_filter(array_map('trim', explode(',', strtolower((string)qd_env('SUPER_ADMIN_ROLES', 'superadmin,super_admin,admin')))));
+$qdIsSuperAdmin = $qdUserId > 0 && in_array($qdRole, $qdSuperRoles, true);
+
+if ($qdUserId <= 0) {
+    respond(['success' => false, 'message' => 'Trebuie să fii autentificat.'], 401);
+}
+$qdSuperOnly = ['delete_asset', 'clear_uploads', 'scan_apify', 'save_all', 'save_quizz', 'save_theme', 'delete_theme', 'delete_layout', 'delete_question_type'];
+if (in_array($action, $qdSuperOnly, true) && !$qdIsSuperAdmin) {
+    respond(['success' => false, 'message' => 'Doar super-adminul poate face această operație.'], 403);
+}
+if ($action === 'upload_assets' && requestAssetType() === 'audio' && !$qdIsSuperAdmin) {
+    respond(['success' => false, 'message' => 'Biblioteca de muzică este încărcată de super-admin.'], 403);
+}
 
 debugLog('Incoming request', [
     'method' => $method,

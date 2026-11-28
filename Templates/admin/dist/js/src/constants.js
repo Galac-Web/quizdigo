@@ -55,21 +55,42 @@ export const THEMES = [
   }
 ];
 
+// Culori proprii QuizDigo (nu setul roșu/albastru/galben/verde de la Kahoot).
+// Numele vechi de clase rămân, dar CSS-ul din addquizz.php le dă nuanțele noi.
 export const COLORS = ['purple', 'orange', 'green', 'yellow', 'blue', 'red'];
 
-export const STOCK_AUDIO = [
-  { id: 'lofi_1', name: 'LoFi 1', url: 'https://site-ul-tau.com/audio/lofi1.mp3' },
-  { id: 'calm_2', name: 'Calm 2', url: 'https://site-ul-tau.com/audio/calm2.mp3' },
+// Biblioteca audio vine de pe server (încărcată de super-admin, pe categorii).
+export const STOCK_AUDIO = [];
+
+/** Categoriile bibliotecii de muzică pentru jocul live (încărcate de super-admin). */
+export const AUDIO_CATEGORIES = [
+  { id: 'lobby', label: 'Pagina de așteptare' },
+  { id: 'intro', label: 'Intro' },
+  { id: 'gameStart', label: 'Început de joc' },
+  { id: 'gongStart', label: 'Gong de start' },
+  { id: 'gongEnd', label: 'Gong de final' },
+  { id: 'question', label: 'Muzică întrebare' },
+  { id: 'correct', label: 'Răspuns corect' },
+  { id: 'wrong', label: 'Răspuns greșit' },
 ];
 
 export const SUPPORTED_TIMERS = ['5s', '10s', '20s', '30s', '60s', '90s', '120s', '240s', '300s'];
-export const SCORE_OPTIONS = [100, 200, 300, 400, 500, 1000, 2000, 0];
+// Variante de punctaj cerute: 100, 200, dublu, fără punctaj (vezi ScoringEngine.js).
+export const SCORE_OPTIONS = [100, 200, 'double', 0];
 
 export const DEFAULT_LIMITS = {
   questionTextMaxLength: 130,
-  answerTextMaxLength: 80,
+  answerTextMaxLength: 130,
+  minAnswers: 2,
+  standardAnswers: 4,
+  maxAnswers: 6,
+  openAnswerMaxLength: 20,
+  openAnswerMaxVariants: 5,
+  matchPairsMax: 5,
+  matchExtrasMax: 3,
   puzzleMinBlocks: 2,
   puzzleMaxBlocks: 5,
+  fillBlankMaxWords: 5,
 };
 
 export const DEFAULT_TYPE_LABELS = {
@@ -98,7 +119,8 @@ export const DEFAULT_TIMER_SETTINGS = {
 };
 
 export const DEFAULT_SCORING_SETTINGS = {
-  basePoints: 1000,
+  mode: 'points_100',
+  basePoints: 100,
   allowedBasePoints: SCORE_OPTIONS,
   doubleStandard: false,
   noPoints: false,
@@ -139,7 +161,8 @@ export const DEFAULT_SLIDE = {
       selected: '20s',
     },
     scoring: {
-      basePoints: 1000,
+      mode: 'points_100',
+      basePoints: 100,
     },
     audio: {
       musicEnabled: false,
@@ -156,7 +179,34 @@ export const DEFAULT_SLIDE = {
     },
     limits: {
       questionTextMaxLength: 130,
-      answerTextMaxLength: 80,
+      answerTextMaxLength: 130,
     }
   }
 };
+
+/**
+ * Curăță textul venit din câmpuri editabile: &nbsp; / spațiu neseparabil → spațiu obișnuit,
+ * fără spații duble. Astfel în joc nu mai apare „Care este numele&nbsp;”.
+ */
+export function cleanText(value) {
+  return String(value ?? '')
+    .replace(/&nbsp;|&#160;|&#xa0;/gi, ' ')
+    .replace(/\u00a0/g, ' ')
+    .replace(/[ \t]{2,}/g, ' ');
+}
+
+/** Aplică cleanText pe toate șirurile dintr-un quiz (titluri, răspunsuri, descrieri). */
+export function cleanQuizStrings(node) {
+  if (typeof node === 'string') return cleanText(node);
+  if (Array.isArray(node)) return node.map(cleanQuizStrings);
+  if (node && typeof node === 'object') {
+    const out = {};
+    for (const key of Object.keys(node)) {
+      const value = node[key];
+      // URL-urile și datele binare nu se ating
+      out[key] = (typeof value === 'string' && /url|src|image|background|data/i.test(key)) ? value : cleanQuizStrings(value);
+    }
+    return out;
+  }
+  return node;
+}

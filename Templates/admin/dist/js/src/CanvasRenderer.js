@@ -1,3 +1,6 @@
+import { describeScoring, parseTimerSeconds, SCORE_MODES } from './ScoringEngine.js';
+import { buildYoutubeEmbedUrl, formatClock } from './MediaUtils.js';
+import { LIVE_AUDIO_SLOTS } from './QDAudioPlayer.js';
 import { COLORS } from './constants.js';
 
 export class CanvasRenderer {
@@ -348,7 +351,8 @@ export class CanvasRenderer {
     const scoringObject = typeof this.store?.getEffectiveScoringSettings === 'function'
       ? this.store.getEffectiveScoringSettings(slideObject)
       : {
-          basePoints: 1000,
+          mode: 'points_100',
+          basePoints: 100,
           speedBonus: { enabled: true, percent: 50, withinSeconds: 10 },
           wrongAnswerPenalty: { enabled: false, mode: 'equal_to_correct' },
         };
@@ -369,8 +373,8 @@ export class CanvasRenderer {
       `;
       return `
         <div style="margin-top:14px;padding:14px 16px;border-radius:16px;background:rgba(255,255,255,.88);border:1px solid rgba(16,42,67,.08);">
-          <div class="hint">Scor baza: ${Number(scoringObject.basePoints || 0)} | Confirmare: ${confirmModeLabel}</div>
-          <div class="hint" style="margin-top:6px;">${bonusLabel} | ${penaltyLabel}</div>
+          <div class="hint">${this.escapeHtml(describeScoring(scoringObject, parseTimerSeconds(slideObject?.settings?.timer?.selected, 20)))}</div>
+          <div class="hint" style="margin-top:6px;">Confirmare: ${confirmModeLabel}</div>
           ${controlsMarkup}
         </div>
       `;
@@ -387,10 +391,7 @@ export class CanvasRenderer {
           Puncte: +${Number(runtimeStateObject.scoreAwarded || 0)}
           ${Number(runtimeStateObject.penaltyApplied || 0) ? ` | Penalizare: -${Number(runtimeStateObject.penaltyApplied || 0)}` : ''}
         </div>
-        <div class="hint" style="margin-top:6px;">
-          Scor baza: ${Number(scoringObject.basePoints || 0)} | Confirmare: ${confirmModeLabel}
-        </div>
-        <div class="hint" style="margin-top:6px;">${bonusLabel} | ${penaltyLabel}</div>
+        <div class="hint" style="margin-top:6px;">${this.escapeHtml(describeScoring(scoringObject, parseTimerSeconds(slideObject?.settings?.timer?.selected, 20)))}</div>
         <div class="btn-row" style="margin-top:12px;">
           <button type="button" class="secondary" data-action="reset-interaction-runtime">Testeaza din nou</button>
         </div>
@@ -581,16 +582,21 @@ export class CanvasRenderer {
     if (mediaObject.type === 'video') {
       this.dom.mediaCenterInner.innerHTML = `
         <video controls playsinline style="width:100%;height:100%;object-fit:cover;border-radius:inherit;display:block;background:#000;">
-          <source src="${mediaObject.url}">
+          <source src="${this.escapeHtml(mediaObject.url)}">
         </video>
       `;
       return;
     }
 
     if (mediaObject.type === 'youtube') {
+      const youtubeEmbedUrl = buildYoutubeEmbedUrl(mediaObject.url, { start: mediaObject.start ?? null, end: mediaObject.end ?? null });
+      if (!youtubeEmbedUrl) {
+        this.dom.mediaCenterInner.innerHTML = '<div class="media-hint">Link YouTube invalid. Lipește linkul clipului (youtube.com/watch?v=… sau youtu.be/…).</div>';
+        return;
+      }
       this.dom.mediaCenterInner.innerHTML = `
         <iframe
-          src="${mediaObject.url}"
+          src="${this.escapeHtml(youtubeEmbedUrl)}"
           style="width:100%;height:100%;border:none;border-radius:inherit;display:block;background:#000;"
           allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
           allowfullscreen
@@ -605,7 +611,7 @@ export class CanvasRenderer {
           <div style="width:min(100%,620px);background:#fff;border-radius:16px;padding:20px;box-shadow:0 10px 24px rgba(0,0,0,.18);">
             <div style="font-weight:900;color:#111;margin-bottom:12px;text-align:center;">Audio player</div>
             <audio controls style="width:100%;display:block;">
-              <source src="${mediaObject.url}">
+              <source src="${this.escapeHtml(mediaObject.url)}">
             </audio>
           </div>
         </div>
@@ -680,6 +686,8 @@ export class CanvasRenderer {
           <label class="label">Text buton</label>
           <input class="input" data-media-link-label value="${this.escapeHtml(currentSlideObject.linkLabel || '')}" placeholder="Vezi video / Deschide link">
         </div>
+
+        ${this.renderYoutubeFragmentSettings(currentSlideObject)}
       `;
       return;
     }
@@ -688,12 +696,11 @@ export class CanvasRenderer {
       const currentGameMode = this.store.getData()?.settings?.mode || 'single';
       const interactionObject = this.getInteractionConfig(currentSlideObject);
       const interactionType = interactionObject?.type || 'choice';
-      const allowedAnswerCounts = Array.isArray(currentLayout.supportsAnswers) && currentLayout.supportsAnswers.length
-        ? currentLayout.supportsAnswers
-        : [2, 4, 6];
+      // 4 răspunsuri standard, se pot adăuga până la 6.
+      const allowedAnswerCounts = [2, 3, 4, 5, 6];
       const effectiveAllowedAnswerCounts = interactionType === 'true_false'
         ? [2]
-        : (['text_input', 'slider', 'hotspot', 'drag_drop', 'match_pairs'].includes(interactionType) ? [] : allowedAnswerCounts);
+        : (['text_input', 'slider', 'hotspot', 'drag_drop', 'match_pairs', 'fill_blank'].includes(interactionType) ? [] : allowedAnswerCounts);
       const answerCountOptions = effectiveAllowedAnswerCounts.map((answerCount) => `
         <option value="${answerCount}" ${currentAnswersCount === answerCount ? 'selected' : ''}>${answerCount} raspunsuri</option>
       `).join('');
@@ -702,15 +709,21 @@ export class CanvasRenderer {
       const hotspotConfigObject = currentSlideObject.settings?.hotspotConfig || {};
       const dragDropConfigObject = currentSlideObject.settings?.dragDropConfig || {};
       const matchPairsConfigObject = currentSlideObject.settings?.matchPairsConfig || {};
+      const fillBlankConfigObject = currentSlideObject.settings?.fillBlankConfig || {};
+      const acceptedAnswersList = Array.isArray(textEntryObject.acceptedAnswers) ? textEntryObject.acceptedAnswers.slice(0, 5) : [];
+      const acceptedRowsMarkup = acceptedAnswersList.map((acceptedValue, acceptedIndex) => `
+        <div style="display:flex;gap:6px;align-items:center;margin-bottom:6px;">
+          <input class="input" maxlength="20" data-accepted-index="${acceptedIndex}" value="${this.escapeHtml(acceptedValue)}" placeholder="Varianta ${acceptedIndex + 1}">
+          <button type="button" class="secondary" data-action="remove-accepted" data-index="${acceptedIndex}" title="Șterge varianta">✕</button>
+        </div>
+      `).join('');
       const interactionSettingsMarkup = interactionType === 'text_input'
         ? `
           <div class="setting-group">
-            <label class="label">Placeholder raspuns</label>
-            <input class="input" data-text-placeholder value="${this.escapeHtml(textEntryObject.placeholder || 'Tasteaza raspunsul aici...')}">
-          </div>
-          <div class="setting-group">
-            <label class="label">Raspunsuri acceptate</label>
-            <input class="input" data-text-accepted value="${this.escapeHtml(Array.isArray(textEntryObject.acceptedAnswers) ? textEntryObject.acceptedAnswers.join(', ') : '')}" placeholder="Paris, paris, PARIS">
+            <label class="label">Răspunsuri acceptate <span data-accepted-count>(${acceptedAnswersList.length}/5)</span></label>
+            <div class="hint" style="margin-bottom:6px;">Oricare variantă este corectă. Max. 20 de caractere fiecare.</div>
+            ${acceptedRowsMarkup}
+            ${acceptedAnswersList.length < 5 ? '<button type="button" class="secondary" data-action="add-accepted">+ Adaugă variantă</button>' : ''}
           </div>
         `
         : interactionType === 'slider'
@@ -750,26 +763,66 @@ export class CanvasRenderer {
           : interactionType === 'drag_drop'
             ? `
               <div class="setting-group">
-                <label class="label">Numar zone drop</label>
-                <input class="input" type="number" min="2" max="6" data-drag-drop-zone-count value="${Number(dragDropConfigObject.zoneCount ?? currentAnswersCount ?? 4)}">
-              </div>
-              <div class="setting-group">
-                <label class="label">Etichete zone</label>
-                <input class="input" data-drag-drop-zone-labels value="${this.escapeHtml(Array.isArray(dragDropConfigObject.zoneLabels) ? dragDropConfigObject.zoneLabels.join(', ') : '')}" placeholder="Zona 1, Zona 2, Zona 3, Zona 4">
+                <label class="label">Număr piese puzzle</label>
+                <select class="input" data-puzzle-count>
+                  ${[2, 3, 4, 5].map((pieceCount) => `<option value="${pieceCount}" ${currentAnswersCount === pieceCount ? 'selected' : ''}>${pieceCount} piese</option>`).join('')}
+                </select>
+                <div class="hint" style="margin-top:6px;">Scrie piesele în ordinea corectă. În joc ordinea se amestecă la lansare.</div>
               </div>
             `
             : interactionType === 'match_pairs'
               ? `
                 <div class="setting-group">
-                  <label class="label">Numar perechi</label>
-                  <input class="input" type="number" min="2" max="6" data-match-pairs-count value="${Number(matchPairsConfigObject.pairCount ?? currentAnswersCount ?? 4)}">
+                  <label class="label">Număr perechi corecte</label>
+                  <select class="input" data-match-count>
+                    ${[2, 3, 4, 5].map((pairCount) => `<option value="${pairCount}" ${currentAnswersCount === pairCount ? 'selected' : ''}>${pairCount} perechi</option>`).join('')}
+                  </select>
                 </div>
                 <div class="setting-group">
-                  <label class="label">Elemente coloana dreapta</label>
-                  <input class="input" data-match-right-items value="${this.escapeHtml(Array.isArray(matchPairsConfigObject.rightItems) ? matchPairsConfigObject.rightItems.join(', ') : '')}" placeholder="Tinta 1, Tinta 2, Tinta 3, Tinta 4">
+                  <label class="label">Răspunsuri în plus (nu se leagă de nimic)</label>
+                  <select class="input" data-match-extras-count>
+                    ${[0, 1, 2, 3].map((extraCount) => `<option value="${extraCount}" ${(Array.isArray(matchPairsConfigObject.extras) ? matchPairsConfigObject.extras.length : 0) === extraCount ? 'selected' : ''}>${extraCount}</option>`).join('')}
+                  </select>
+                  <div class="hint" style="margin-top:6px;">Coloanele se amestecă doar în joc, nu în editor.</div>
                 </div>
               `
-            : '';
+              : interactionType === 'fill_blank'
+                ? `
+                  <div class="setting-group">
+                    <label class="label">Propoziția (cuvântul corect între paranteze drepte)</label>
+                    <textarea class="input" rows="3" maxlength="200" data-fill-text placeholder="Capitala Moldovei este [Chișinău].">${this.escapeHtml(fillBlankConfigObject.text || '')}</textarea>
+                  </div>
+                  <div class="setting-group">
+                    <label class="label">Variante greșite (separate prin virgulă)</label>
+                    <input class="input" data-fill-distractors value="${this.escapeHtml(Array.isArray(fillBlankConfigObject.distractors) ? fillBlankConfigObject.distractors.join(', ') : '')}" placeholder="Bălți, Cahul">
+                    <div class="hint" style="margin-top:6px;">În joc cuvintele se amestecă, iar jucătorul le leagă de spațiile libere.</div>
+                  </div>
+                `
+                : '';
+
+      const scoringSettingsObject = typeof this.store?.getEffectiveScoringSettings === 'function'
+        ? this.store.getEffectiveScoringSettings(currentSlideObject)
+        : { mode: 'points_100', wrongAnswerPenalty: {} };
+      const scoringSettingsMarkup = `
+        <div class="setting-group">
+          <label class="label">Punctaj</label>
+          <select class="input" data-score-mode>
+            ${SCORE_MODES.map((modeObject) => `<option value="${modeObject.id}" ${scoringSettingsObject.mode === modeObject.id ? 'selected' : ''}>${this.escapeHtml(modeObject.label)}</option>`).join('')}
+          </select>
+          <label style="display:flex;gap:8px;align-items:center;margin-top:8px;font-size:13px;">
+            <input type="checkbox" data-penalty-toggle ${scoringSettingsObject.wrongAnswerPenalty?.enabled ? 'checked' : ''}>
+            Penalizare: răspunsul greșit scade puncte
+          </label>
+        </div>
+      `;
+      const autoMultipleMarkup = interactionType === 'choice' ? `
+        <div class="setting-group">
+          <label style="display:flex;gap:8px;align-items:center;font-size:13px;">
+            <input type="checkbox" data-auto-multiple ${currentSlideObject.settings?.autoMultiple !== false ? 'checked' : ''}>
+            Trece automat pe răspuns multiplu când marchezi 2 răspunsuri corecte
+          </label>
+        </div>
+      ` : '';
 
       this.dom.typeSettingsDynamic.innerHTML = `
         <div class="setting-group">
@@ -799,6 +852,9 @@ export class CanvasRenderer {
         ` : ''}
 
         ${interactionSettingsMarkup}
+        ${autoMultipleMarkup}
+        ${scoringSettingsMarkup}
+        ${this.renderYoutubeFragmentSettings(currentSlideObject)}
       `;
       return;
     }
@@ -813,6 +869,23 @@ export class CanvasRenderer {
 
       <div class="hint">
         Acest tip de intrebare foloseste setarile standard din JSON.
+      </div>
+    `;
+  }
+
+  /** Fragment YouTube: de la secunda X până la secunda Y (ex. 1:28–1:32), nu tot clipul. */
+  renderYoutubeFragmentSettings(currentSlideObject) {
+    const mediaObject = currentSlideObject?.media || {};
+    if (mediaObject.type !== 'youtube') return '';
+    return `
+      <div class="setting-group">
+        <label class="label">Fragment YouTube</label>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <input class="input" data-yt-start value="${this.escapeHtml(formatClock(mediaObject.start))}" placeholder="de la 1:28" style="flex:1;">
+          <span>–</span>
+          <input class="input" data-yt-end value="${this.escapeHtml(formatClock(mediaObject.end))}" placeholder="până la 1:32" style="flex:1;">
+        </div>
+        <div class="hint" style="margin-top:6px;">Se redă doar fragmentul ales (fără reclamă și fără restul filmului). Format: m:ss.</div>
       </div>
     `;
   }
@@ -887,62 +960,41 @@ export class CanvasRenderer {
     }
 
     const currentAudioConfigurationObject = currentSlideObject.settings?.audio || {};
-    const currentGlobalMusicUrl = this.store.getData()?.settings?.musicUrl || '';
-    const musicLibraryItems = this.store.getAudioLibraryByCategory('music');
-    const correctSoundLibraryItems = this.store.getAudioLibraryByCategory('correct');
-    const wrongSoundLibraryItems = this.store.getAudioLibraryByCategory('wrong');
-    const gongStartLibraryItems = this.store.getAudioLibraryByCategory('gongStart');
-    const gongEndLibraryItems = this.store.getAudioLibraryByCategory('gongEnd');
+    const liveAudioObject = this.store.getData()?.settings?.liveAudio || {};
+    const isSuperAdmin = !!window.QD_IS_SUPER_ADMIN;
 
     const buildOptionsMarkup = (libraryItemsArray, selectedValueString) => `
-      <option value="">Fara selectie</option>
+      <option value="">Fără muzică</option>
       ${libraryItemsArray.map((libraryItemObject) => `
         <option value="${this.escapeHtml(libraryItemObject.url)}" ${selectedValueString === libraryItemObject.url ? 'selected' : ''}>
           ${this.escapeHtml(libraryItemObject.name)}
         </option>
       `).join('')}
     `;
+    const buildRow = (label, selectAttr, category, selectedValue) => {
+      const items = this.store.getAudioLibraryByCategory(category);
+      return `
+        <div class="setting-group">
+          <label class="label">${label}</label>
+          <div style="display:flex;gap:6px;align-items:center;">
+            <select class="input" data-audio-select="${selectAttr}" style="flex:1;">
+              ${buildOptionsMarkup(items, selectedValue || '')}
+            </select>
+            <button type="button" class="secondary" data-action="preview-audio" data-audio-url="${this.escapeHtml(selectedValue || '')}" ${selectedValue ? '' : 'disabled'} title="Ascultă">▶</button>
+          </div>
+          ${!items.length ? '<div class="hint" style="margin-top:4px;">Biblioteca pentru această categorie este goală.</div>' : ''}
+          ${isSuperAdmin ? `<input class="input" type="file" data-audio-upload="${selectAttr}" data-audio-category="${category}" accept=".mp3,.ogg,.wav,audio/mpeg,audio/ogg,audio/wav" style="margin-top:6px;">` : ''}
+        </div>
+      `;
+    };
 
     this.dom.audioSettingsDynamic.innerHTML = `
-      <div class="setting-group">
-        <label class="label">Muzica quiz</label>
-        <select class="input" data-audio-select="music">
-          ${buildOptionsMarkup(musicLibraryItems, currentGlobalMusicUrl)}
-        </select>
-        <input class="input" type="file" data-audio-upload="music" accept="audio/*" style="margin-top:8px;">
-      </div>
-
-      <div class="setting-group">
-        <label class="label">Sunet corect</label>
-        <select class="input" data-audio-select="correct">
-          ${buildOptionsMarkup(correctSoundLibraryItems, currentAudioConfigurationObject.correctSoundUrl || '')}
-        </select>
-        <input class="input" type="file" data-audio-upload="correct" accept="audio/*" style="margin-top:8px;">
-      </div>
-
-      <div class="setting-group">
-        <label class="label">Sunet gresit</label>
-        <select class="input" data-audio-select="wrong">
-          ${buildOptionsMarkup(wrongSoundLibraryItems, currentAudioConfigurationObject.wrongSoundUrl || '')}
-        </select>
-        <input class="input" type="file" data-audio-upload="wrong" accept="audio/*" style="margin-top:8px;">
-      </div>
-
-      <div class="setting-group">
-        <label class="label">Gong start</label>
-        <select class="input" data-audio-select="gongStart">
-          ${buildOptionsMarkup(gongStartLibraryItems, currentAudioConfigurationObject.gongStartUrl || '')}
-        </select>
-        <input class="input" type="file" data-audio-upload="gongStart" accept="audio/*" style="margin-top:8px;">
-      </div>
-
-      <div class="setting-group">
-        <label class="label">Gong end</label>
-        <select class="input" data-audio-select="gongEnd">
-          ${buildOptionsMarkup(gongEndLibraryItems, currentAudioConfigurationObject.gongEndUrl || '')}
-        </select>
-        <input class="input" type="file" data-audio-upload="gongEnd" accept="audio/*" style="margin-top:8px;">
-      </div>
+      ${buildRow('Muzică pentru această întrebare', 'question', 'question', currentAudioConfigurationObject.musicUrl)}
+      <details class="setting-group" style="margin-top:8px;">
+        <summary class="label" style="cursor:pointer;">Muzica jocului live (pentru tot quiz-ul)</summary>
+        ${LIVE_AUDIO_SLOTS.map((slot) => buildRow(slot.label, `live:${slot.key}`, slot.category, liveAudioObject[slot.key])).join('')}
+      </details>
+      <div class="hint">Biblioteca de muzică este încărcată de super-admin. Format: MP3.</div>
     `;
   }
 
@@ -988,6 +1040,11 @@ export class CanvasRenderer {
       return;
     }
 
+    if (interactionType === 'fill_blank') {
+      this.renderFillBlankInteraction(currentSlideObject, interactionObject);
+      return;
+    }
+
     if (interactionType === 'custom') {
       this.renderCustomInteraction(currentSlideObject, interactionObject);
       return;
@@ -996,36 +1053,18 @@ export class CanvasRenderer {
     this.renderQuizAnswersGrid(currentSlideObject);
   }
 
-  renderTextInputInteraction(currentSlideObject, interactionObject = {}) {
-    const themeTokens = this.getThemeTokens();
-    const canvasPresetObject = this.getCanvasPreset(currentSlideObject);
+  /** RĂSPUNS DESCHIS – oricare variantă acceptată este corectă (max. 5 variante × 20 caractere). */
+  renderTextInputInteraction(currentSlideObject) {
     const textEntryObject = currentSlideObject.settings?.textEntry || {};
-    const runtimeStateObject = this.getInteractionRuntime(currentSlideObject);
-    const acceptedAnswersText = Array.isArray(textEntryObject.acceptedAnswers) && textEntryObject.acceptedAnswers.length
-      ? `<div class="hint" style="margin-top:12px;">Raspunsuri acceptate: ${this.escapeHtml(textEntryObject.acceptedAnswers.join(', '))}</div>`
-      : '';
+    const acceptedAnswers = Array.isArray(textEntryObject.acceptedAnswers) ? textEntryObject.acceptedAnswers.slice(0, 5) : [];
+    const chips = acceptedAnswers.filter((item) => String(item).trim() !== '')
+      .map((item) => `<span class="qd-chip qd-chip-correct">✓ ${this.escapeHtml(item)}</span>`).join('');
 
     this.dom.answers.className = 'answers a1';
     this.dom.answers.innerHTML = `
-      <div
-        class="media-dynamic-wrap"
-        style="
-          width:${canvasPresetObject.answersWidth || 'min(900px,95%)'};
-          background:${themeTokens.surface || '#fff'};
-          border-radius:${canvasPresetObject.answerRadius || themeTokens.answerRadius || 22}px;
-          box-shadow:${themeTokens.answerShadow || '0 14px 28px rgba(0,0,0,.16)'};
-          padding:22px;
-        "
-      >
-        <div class="hint" style="margin-bottom:12px;">Jucatorul tasteaza raspunsul si il confirma.</div>
-        ${currentSlideObject.description ? `<div class="hint" style="margin-bottom:12px;">${this.escapeHtml(currentSlideObject.description)}</div>` : ''}
-        <textarea
-          class="answer-input"
-          data-runtime-text-input
-          placeholder="${this.escapeHtml(textEntryObject.placeholder || 'Tasteaza raspunsul aici...')}"
-          style="width:100%;min-height:110px;background:#fff;border:1px solid rgba(16,42,67,.12);border-radius:16px;padding:16px;resize:vertical;"
-        >${this.escapeHtml(runtimeStateObject.textValue || '')}</textarea>
-        ${acceptedAnswersText}
+      <div class="qd-editor-list">
+        <div class="qd-open-field">Jucătorul scrie răspunsul (max. 20 de caractere)</div>
+        <div class="qd-chip-row">${chips || '<span class="qd-muted">Adaugă variantele acceptate în panoul din dreapta.</span>'}</div>
       </div>
     `;
   }
@@ -1150,148 +1189,104 @@ export class CanvasRenderer {
     `;
   }
 
-  renderDragDropInteraction(currentSlideObject, interactionObject = {}) {
-    const themeTokens = this.getThemeTokens();
-    const canvasPresetObject = this.getCanvasPreset(currentSlideObject);
-    const dragDropConfigObject = currentSlideObject.settings?.dragDropConfig || {};
-    const zoneLabels = Array.isArray(dragDropConfigObject.zoneLabels) ? dragDropConfigObject.zoneLabels : [];
-    const previewAssignments = dragDropConfigObject.previewAssignments || {};
-    const answerArray = Array.isArray(currentSlideObject.answers) ? currentSlideObject.answers : [];
-
-    const sourceMarkup = answerArray.map((answerObjectOrString, answerIndexNumber) => {
-      const answerObject = this.normalizeAnswerObject(answerObjectOrString, answerIndexNumber);
-      return `
-        <button
-          type="button"
-          draggable="true"
-          class="answer-card-clean ${answerObject.color || COLORS[answerIndexNumber % COLORS.length]}"
-          data-drag-source-index="${answerIndexNumber}"
-          style="min-height:${canvasPresetObject.answerMinHeight || themeTokens.answerMinHeight || 84}px;border-radius:${canvasPresetObject.answerRadius || themeTokens.answerRadius || 22}px;box-shadow:${themeTokens.answerShadow || '0 14px 28px rgba(0,0,0,.16)'};"
-        >
-          <span style="font-weight:800;font-size:${canvasPresetObject.answerFontSize || themeTokens.answerFontSize || 18}px;">
-            ${this.escapeHtml(answerObject.text || `Element ${answerIndexNumber + 1}`)}
-          </span>
-        </button>
-      `;
-    }).join('');
-
-    const zoneMarkup = zoneLabels.map((zoneLabel, zoneIndexNumber) => {
-      const assignedAnswerIndex = previewAssignments?.[zoneIndexNumber];
-      const assignedAnswerObject = Number.isInteger(assignedAnswerIndex)
-        ? this.normalizeAnswerObject(answerArray[assignedAnswerIndex], assignedAnswerIndex)
-        : null;
-
-      return `
-        <div
-          data-drop-zone-index="${zoneIndexNumber}"
-          style="
-            min-height:${canvasPresetObject.answerMinHeight || themeTokens.answerMinHeight || 84}px;
-            border-radius:${canvasPresetObject.answerRadius || themeTokens.answerRadius || 22}px;
-            border:2px dashed ${themeTokens.accent || '#2E85C7'};
-            padding:16px;
-            background:${themeTokens.surface || '#fff'};
-            display:flex;
-            flex-direction:column;
-            gap:10px;
-            justify-content:center;
-          "
-        >
-          <div class="hint" style="font-weight:800;">${this.escapeHtml(zoneLabel || `Zona ${zoneIndexNumber + 1}`)}</div>
-          <div style="font-weight:700;color:#123;">${this.escapeHtml(assignedAnswerObject?.text || 'Trage aici raspunsul')}</div>
-          ${assignedAnswerObject ? `<button type="button" class="link" data-clear-drop-zone="${zoneIndexNumber}">Sterge legatura</button>` : ''}
-        </div>
-      `;
-    }).join('');
-
-    this.dom.answers.className = 'answers a1';
-    this.dom.answers.innerHTML = `
-      <div
-        class="media-dynamic-wrap"
-        style="
-          width:${canvasPresetObject.answersWidth || 'min(960px,95%)'};
-          background:${themeTokens.surface || '#fff'};
-          border-radius:${canvasPresetObject.answerRadius || themeTokens.answerRadius || 22}px;
-          box-shadow:${themeTokens.answerShadow || '0 14px 28px rgba(0,0,0,.16)'};
-          padding:22px;
-        "
-      >
-        <div class="hint"><strong>Drag & drop:</strong> trage elementele din stanga in zonele din dreapta.</div>
-        <div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px;margin-top:14px;">
-          <div style="display:grid;gap:12px;">
-            ${sourceMarkup}
-          </div>
-          <div style="display:grid;gap:12px;">
-            ${zoneMarkup}
-          </div>
-        </div>
-        <div class="hint" style="margin-top:12px;">${this.escapeHtml(interactionObject.notes || 'Jucatorul trage raspunsurile in zonele corecte.')}</div>
+  /** Rând editabil cu formă + text + buton imagine (folosit la puzzle / perechi / extra). */
+  renderEditorItemRow({ index, text = '', imageUrl = '', inputAttr, imageAction, placeholder, maxLength = 60, prefix = '' }) {
+    const imageMarkup = imageUrl
+      ? `<div class="qd-row-image" style="background-image:url('${this.escapeHtml(imageUrl)}')"></div>`
+      : '';
+    return `
+      <div class="qd-editor-row ${text.trim() ? 'has-text' : ''}">
+        ${prefix ? `<span class="qd-row-prefix">${prefix}</span>` : ''}
+        ${imageMarkup}
+        <input class="qd-row-input" type="text" maxlength="${maxLength}" ${inputAttr}="${index}"
+               value="${this.escapeHtml(text)}" placeholder="${this.escapeHtml(placeholder)}">
+        ${imageAction ? `<button type="button" class="qd-row-btn" data-action="${imageAction}" data-index="${index}" title="Imagine">&#128444;</button>` : ''}
+        ${imageUrl && imageAction ? `<button type="button" class="qd-row-btn" data-action="${imageAction}-remove" data-index="${index}" title="Șterge imaginea">✕</button>` : ''}
       </div>
     `;
   }
 
-  renderMatchPairsInteraction(currentSlideObject, interactionObject = {}) {
-    const themeTokens = this.getThemeTokens();
-    const canvasPresetObject = this.getCanvasPreset(currentSlideObject);
-    const matchPairsConfigObject = currentSlideObject.settings?.matchPairsConfig || {};
-    const rightItems = Array.isArray(matchPairsConfigObject.rightItems) ? matchPairsConfigObject.rightItems : [];
-    const previewPairs = matchPairsConfigObject.previewPairs || {};
-    const activeLeftIndex = Number.isInteger(matchPairsConfigObject.activeLeftIndex) ? matchPairsConfigObject.activeLeftIndex : null;
-    const answerArray = Array.isArray(currentSlideObject.answers) ? currentSlideObject.answers : [];
-
-    const leftColumnMarkup = answerArray.map((answerObjectOrString, answerIndexNumber) => {
+  /**
+   * PUZZLE – în editor: doar piesele, în ordinea corectă (max. 5).
+   * Fără linii de ghidaj și fără texte de ajutor; liniile apar doar în joc, unde ordinea se amestecă.
+   */
+  renderDragDropInteraction(currentSlideObject) {
+    const answerArray = Array.isArray(currentSlideObject.answers) ? currentSlideObject.answers.slice(0, 5) : [];
+    const rows = answerArray.map((answerObjectOrString, answerIndexNumber) => {
       const answerObject = this.normalizeAnswerObject(answerObjectOrString, answerIndexNumber);
-      const linkedRightIndex = previewPairs?.[answerIndexNumber];
-      return `
-        <button
-          type="button"
-          class="answer-card-clean ${answerObject.color || COLORS[answerIndexNumber % COLORS.length]} ${activeLeftIndex === answerIndexNumber ? 'answer-card-selected' : ''}"
-          data-match-left-index="${answerIndexNumber}"
-          style="min-height:${canvasPresetObject.answerMinHeight || themeTokens.answerMinHeight || 84}px;border-radius:${canvasPresetObject.answerRadius || themeTokens.answerRadius || 22}px;box-shadow:${themeTokens.answerShadow || '0 14px 28px rgba(0,0,0,.16)'};"
-        >
-          <div style="font-weight:800;font-size:${canvasPresetObject.answerFontSize || themeTokens.answerFontSize || 18}px;">
-            ${this.escapeHtml(answerObject.text || `Element ${answerIndexNumber + 1}`)}
-          </div>
-          <div class="hint" style="margin-top:8px;">${linkedRightIndex !== undefined ? `Legat cu: ${this.escapeHtml(rightItems[linkedRightIndex] || `Tinta ${Number(linkedRightIndex) + 1}`)}` : 'Selecteaza si potriveste cu dreapta'}</div>
-        </button>
-      `;
-    }).join('');
-
-    const rightColumnMarkup = rightItems.map((itemText, rightIndexNumber) => {
-      const pairedLeftIndex = Object.entries(previewPairs).find(([, targetValue]) => Number(targetValue) === rightIndexNumber)?.[0];
-      return `
-        <button
-          type="button"
-          class="answer-card-clean"
-          data-match-right-index="${rightIndexNumber}"
-          style="min-height:${canvasPresetObject.answerMinHeight || themeTokens.answerMinHeight || 84}px;border-radius:${canvasPresetObject.answerRadius || themeTokens.answerRadius || 22}px;background:${themeTokens.surfaceSecondary || '#eef4fb'};box-shadow:${themeTokens.answerShadow || '0 14px 28px rgba(0,0,0,.16)'};"
-        >
-          <div style="font-weight:800;">${this.escapeHtml(itemText || `Tinta ${rightIndexNumber + 1}`)}</div>
-          <div class="hint" style="margin-top:8px;">${pairedLeftIndex !== undefined ? `Legat cu stanga #${Number(pairedLeftIndex) + 1}` : 'Asteapta alegere din stanga'}</div>
-        </button>
-      `;
+      return this.renderEditorItemRow({
+        index: answerIndexNumber,
+        text: answerObject.text || '',
+        inputAttr: 'data-answer-input',
+        placeholder: `Piesa ${answerIndexNumber + 1}`,
+        maxLength: 60,
+        prefix: `${answerIndexNumber + 1}`,
+      });
     }).join('');
 
     this.dom.answers.className = 'answers a1';
+    this.dom.answers.innerHTML = `<div class="qd-editor-list">${rows}</div>`;
+  }
+
+  /**
+   * POTRIVIRE PERECHI – în editor: perechile corecte pe rânduri (stânga ↔ dreapta),
+   * plus răspunsurile în plus. Text cu text sau text cu imagine. Max. 5 perechi.
+   * Nu se amestecă nimic aici; amestecarea se face doar când întrebarea apare în joc.
+   */
+  renderMatchPairsInteraction(currentSlideObject) {
+    const matchPairsConfigObject = currentSlideObject.settings?.matchPairsConfig || {};
+    const rightItems = Array.isArray(matchPairsConfigObject.rightItems) ? matchPairsConfigObject.rightItems : [];
+    const rightImages = Array.isArray(matchPairsConfigObject.rightImages) ? matchPairsConfigObject.rightImages : [];
+    const extras = Array.isArray(matchPairsConfigObject.extras) ? matchPairsConfigObject.extras : [];
+    const answerArray = Array.isArray(currentSlideObject.answers) ? currentSlideObject.answers.slice(0, 5) : [];
+
+    const pairRows = answerArray.map((answerObjectOrString, pairIndex) => {
+      const leftObject = this.normalizeAnswerObject(answerObjectOrString, pairIndex);
+      return `
+        <div class="qd-pair-row">
+          ${this.renderEditorItemRow({ index: pairIndex, text: leftObject.text || '', imageUrl: leftObject.imageUrl, inputAttr: 'data-answer-input', imageAction: 'open-answer-image', placeholder: `Element ${pairIndex + 1}`, prefix: this.getAnswerShapeSvg(pairIndex, 22) })}
+          <span class="qd-pair-link">↔</span>
+          ${this.renderEditorItemRow({ index: pairIndex, text: String(rightItems[pairIndex] || ''), imageUrl: rightImages[pairIndex] || '', inputAttr: 'data-match-right', imageAction: 'open-match-right-image', placeholder: `Pereche ${pairIndex + 1}` })}
+        </div>
+      `;
+    }).join('');
+
+    const extraRows = extras.map((extraText, extraIndex) => this.renderEditorItemRow({
+      index: extraIndex,
+      text: String(extraText || ''),
+      inputAttr: 'data-match-extra',
+      placeholder: `Răspuns în plus ${extraIndex + 1}`,
+    })).join('');
+
+    this.dom.answers.className = 'answers a1';
     this.dom.answers.innerHTML = `
-      <div
-        class="media-dynamic-wrap"
-        style="
-          width:${canvasPresetObject.answersWidth || 'min(960px,95%)'};
-          background:${themeTokens.surface || '#fff'};
-          border-radius:${canvasPresetObject.answerRadius || themeTokens.answerRadius || 22}px;
-          box-shadow:${themeTokens.answerShadow || '0 14px 28px rgba(0,0,0,.16)'};
-          padding:22px;
-        "
-      >
-        <div class="hint"><strong>Potrivire elemente:</strong> alege din stanga, apoi din dreapta ca sa creezi perechea.</div>
-        <div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px;margin-top:14px;">
-          <div style="display:grid;gap:12px;">${leftColumnMarkup}</div>
-          <div style="display:grid;gap:12px;">${rightColumnMarkup}</div>
-        </div>
-        <div class="btn-row" style="margin-top:14px;">
-          <button type="button" class="secondary" data-clear-match-pairs>Reseteaza perechi</button>
-        </div>
-        <div class="hint" style="margin-top:12px;">${this.escapeHtml(interactionObject.notes || 'Jucatorul potriveste elementele din stanga cu cele din dreapta.')}</div>
+      <div class="qd-editor-list">
+        ${pairRows}
+        ${extras.length ? `<div class="qd-editor-subtitle">Răspunsuri în plus</div>${extraRows}` : ''}
+      </div>
+    `;
+  }
+
+  /** COMPLETEAZĂ SPAȚIUL LIBER – previzualizare: propoziția cu spații și cuvintele (corecte + greșite). */
+  renderFillBlankInteraction(currentSlideObject) {
+    const fillBlankConfigObject = currentSlideObject.settings?.fillBlankConfig || {};
+    const sentence = String(fillBlankConfigObject.text || '');
+    const correctWords = [];
+    const sentenceMarkup = this.escapeHtml(sentence).replace(/\[([^\]]{1,40})\]/g, (match, word) => {
+      correctWords.push(word);
+      return `<span class="qd-blank qd-blank-correct">${word}</span>`;
+    });
+    const distractors = Array.isArray(fillBlankConfigObject.distractors) ? fillBlankConfigObject.distractors : [];
+    const chips = [
+      ...correctWords.map((word) => `<span class="qd-chip qd-chip-correct">✓ ${word}</span>`),
+      ...distractors.map((word) => `<span class="qd-chip">${this.escapeHtml(word)}</span>`),
+    ].join('');
+
+    this.dom.answers.className = 'answers a1';
+    this.dom.answers.innerHTML = `
+      <div class="qd-editor-list">
+        <div class="qd-fill-sentence">${sentenceMarkup || '<span class="qd-muted">Scrie propoziția în panoul din dreapta, cu cuvântul corect între [ ].</span>'}</div>
+        ${chips ? `<div class="qd-chip-row">${chips}</div>` : ''}
       </div>
     `;
   }
@@ -1310,7 +1305,7 @@ export class CanvasRenderer {
 
     if (blockRole === 'meta') {
       const selectedTimeValue = currentSlideObject.settings?.timer?.selected || '20s';
-      const basePointsValue = currentSlideObject.settings?.scoring?.basePoints || 1000;
+      const basePointsValue = currentSlideObject.settings?.scoring?.basePoints || 100;
       return configuredContent || `Timer ${selectedTimeValue} | ${basePointsValue} puncte`;
     }
 
@@ -1622,37 +1617,28 @@ export class CanvasRenderer {
         }
       });
 
-      const imageWidth = canvasPresetObject.answerImageWidth || themeTokens.answerImageWidth || 140;
+      const answerMaxLength = Number(currentSlideObject.settings?.limits?.answerTextMaxLength || 130);
       const hasImage = !!normalizedAnswerObject.imageUrl;
-      const answerContentMarkup = hasImage
-        ? `
-          <div class="answer-image-wrapper">
-            <div
-              class="answer-image-thumb"
-              style="width:${imageWidth}px;min-width:${imageWidth}px;background-image:url('${this.escapeHtml(normalizedAnswerObject.imageUrl)}')"
-            ></div>
+      const hasText = String(normalizedAnswerObject.text || '').trim() !== '';
+      if (!hasText && !hasImage) answerCardElement.classList.add('qd-empty');
+      if (hasImage) answerCardElement.classList.add('qd-has-image');
 
-            <button
-              type="button"
-              class="answer-image-delete"
-              data-action="remove-answer-image"
-              data-index="${answerIndexNumber}"
-              title="Sterge imagine"
-            >
-              x
-            </button>
-          </div>
-        `
-        : `
-          <input
-            class="answer-text-input-clean"
-            type="text"
-            data-answer-input="${answerIndexNumber}"
-            placeholder="Adauga raspunsul ${answerIndexNumber + 1}"
-            value="${this.escapeHtml(normalizedAnswerObject.text || '')}"
-            style="font-size:${canvasPresetObject.answerFontSize || themeTokens.answerFontSize || 18}px;"
-          >
-        `;
+      // Imaginea mare deasupra, textul (opțional) mic dedesubt – ca să încapă amândouă.
+      const answerContentMarkup = `
+        ${hasImage ? `
+          <div class="qd-answer-image" style="background-image:url('${this.escapeHtml(normalizedAnswerObject.imageUrl)}')">
+            <button type="button" class="answer-image-delete" data-action="remove-answer-image" data-index="${answerIndexNumber}" title="Șterge imaginea">x</button>
+          </div>` : ''}
+        <input
+          class="answer-text-input-clean"
+          type="text"
+          maxlength="${answerMaxLength}"
+          data-answer-input="${answerIndexNumber}"
+          placeholder="${hasImage ? 'Text (opțional)' : `Adaugă răspunsul ${answerIndexNumber + 1}`}"
+          value="${this.escapeHtml(normalizedAnswerObject.text || '')}"
+          style="font-size:${canvasPresetObject.answerFontSize || themeTokens.answerFontSize || 18}px;"
+        >
+      `;
 
       answerCardElement.innerHTML = `
         <div class="answer-left-zone">
@@ -1693,6 +1679,17 @@ export class CanvasRenderer {
       this.dom.answers.appendChild(answerCardElement);
     });
 
+    // 4 răspunsuri standard; se pot adăuga până la 6 (minim 2). Adevărat/Fals rămâne la 2.
+    const interactionTypeForTools = this.getInteractionConfig(currentSlideObject)?.type || 'choice';
+    if (interactionTypeForTools === 'choice') {
+      const toolsElement = document.createElement('div');
+      toolsElement.className = 'qd-answer-tools';
+      toolsElement.innerHTML = `
+        <button type="button" data-action="add-answer" ${answerArrayFromSlide.length >= 6 ? 'disabled' : ''}>+ Adaugă răspuns</button>
+        <button type="button" data-action="remove-answer" ${answerArrayFromSlide.length <= 2 ? 'disabled' : ''}>− Șterge ultimul</button>
+      `;
+      this.dom.answers.appendChild(toolsElement);
+    }
   }
 
   normalizeAnswerObject(answerObjectOrString, answerIndexNumber) {
@@ -1713,17 +1710,21 @@ export class CanvasRenderer {
     };
   }
 
-  getAnswerShapeSvg(answerIndexNumber) {
-    const svgList = [
-      `<svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true"><path d="M16 5 L28 27 L4 27 Z" fill="white"></path></svg>`,
-      `<svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true"><path d="M16 4 L28 16 L16 28 L4 16 Z" fill="white"></path></svg>`,
-      `<svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true"><circle cx="16" cy="16" r="12" fill="white"></circle></svg>`,
-      `<svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true"><rect x="6" y="6" width="20" height="20" fill="white"></rect></svg>`,
-      `<svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true"><path d="M16 4 L20 12 L29 13 L22 19 L24 28 L16 23 L8 28 L10 19 L3 13 L12 12 Z" fill="white"></path></svg>`,
-      `<svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true"><path d="M16 4 C21 8, 27 10, 27 16 C27 23, 21 27, 16 28 C11 27, 5 23, 5 16 C5 10, 11 8, 16 4 Z" fill="white"></path></svg>`,
+  /**
+   * Forme proprii QuizDigo (poligoane), nu setul Kahoot (triunghi / romb / cerc / pătrat).
+   * Ordinea: hexagon, pentagon, octogon, trapez, paralelogram, heptagon – nu se repetă până la 6.
+   */
+  getAnswerShapeSvg(answerIndexNumber, size = 30) {
+    const polygonPoints = [
+      '16,3 27.3,9.5 27.3,22.5 16,29 4.7,22.5 4.7,9.5',            // hexagon
+      '16,3 28.4,12 23.7,27 8.3,27 3.6,12',                          // pentagon
+      '11,3 21,3 29,11 29,21 21,29 11,29 3,21 3,11',                 // octogon
+      '9,6 23,6 29,26 3,26',                                         // trapez
+      '10,6 29,6 22,26 3,26',                                        // paralelogram
+      '16,3 26.2,7.9 28.7,18.9 21.6,27.7 10.4,27.7 3.3,18.9 5.8,7.9', // heptagon
     ];
-
-    return svgList[answerIndexNumber % svgList.length];
+    const points = polygonPoints[answerIndexNumber % polygonPoints.length];
+    return `<svg viewBox="0 0 32 32" width="${size}" height="${size}" aria-hidden="true"><polygon points="${points}" fill="white"></polygon></svg>`;
   }
 
   renderMeta(currentSlideObject) {
@@ -1746,7 +1747,7 @@ export class CanvasRenderer {
     }
 
     const answersCountNumber = Array.isArray(currentSlideObject.answers) ? currentSlideObject.answers.length : 0;
-    const answerMaximumLength = currentSlideObject.settings?.limits?.answerTextMaxLength || 80;
+    const answerMaximumLength = currentSlideObject.settings?.limits?.answerTextMaxLength || 130;
     const selectedCorrectAnswersCount = this.getSelectedCorrectAnswersCount(currentSlideObject.answers || []);
     const customBlocks = this.getCustomBlocks(currentSlideObject);
 

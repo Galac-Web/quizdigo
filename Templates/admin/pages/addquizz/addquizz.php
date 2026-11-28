@@ -7,7 +7,15 @@ if (session_status() === PHP_SESSION_NONE) {
 
 $currentQuizId = isset($_GET['id']) ? (int)$_GET['id'] : 0;
 ?>
-<link href="<?echo getCurrentUrl()?>/Templates/admin/dist/css/builder.css" rel="stylesheet" type="text/css">
+<?php
+require_once dirname(__DIR__, 4) . '/config/env.php';
+$qdSuperRoles = array_filter(array_map('trim', explode(',', strtolower((string)qd_env('SUPER_ADMIN_ROLES', 'superadmin,super_admin,admin')))));
+$qdIsSuperAdmin = in_array(strtolower((string)($_SESSION['role'] ?? '')), $qdSuperRoles, true);
+$qdAssetVersion = '20261128';
+?>
+<link href="<?= getCurrentUrl() ?>/Templates/admin/dist/css/builder.css" rel="stylesheet" type="text/css">
+<link href="<?= getCurrentUrl() ?>/Templates/admin/dist/css/qd-editor.css?v=<?= $qdAssetVersion ?>" rel="stylesheet" type="text/css">
+<script>window.QD_IS_SUPER_ADMIN = <?= $qdIsSuperAdmin ? 'true' : 'false' ?>;</script>
 <style>
 
     .slide-tools{
@@ -617,17 +625,8 @@ $currentQuizId = isset($_GET['id']) ? (int)$_GET['id'] : 0;
 
             <div class="divider"></div>
 
-            <!-- MUSIC -->
-            <div class="settings-title">Muzică</div>
-            <button class="select-like" data-action="open-music" type="button">
-                <img id="music-icon" alt="" src="https://quizdigo.live/Musical Note.png">
-                <span id="music-name">Fără muzică</span>
-            </button>
-
-            <div class="divider"></div>
-
             <!-- EXTRA AUDIO SETTINGS -->
-            <div class="settings-title">Sunete răspuns</div>
+            <div class="settings-title">Muzică și sunete</div>
             <div id="audio-settings-dynamic" class="audio-settings-dynamic">
                 <div class="hint">
                     Aici pot fi afișate dinamic opțiunile pentru corect / greșit / gong, conform JSON.
@@ -638,9 +637,9 @@ $currentQuizId = isset($_GET['id']) ? (int)$_GET['id'] : 0;
 
             <!-- ACTIONS -->
             <div class="topbar-right" id="top-actions" style="margin-top:26px;">
-                <button class="btn btn-green" data-action="preview" type="button" style="width:50%;">Preview</button>
-                <button class="btn btn-blue" data-action="save" type="button" style="width:45%;">Save</button>
-                <button class="btn btn-orange" data-action="open-quiz-settings" type="button" style="width:100%;">Adaugă Denumirea</button>
+                <button class="btn btn-blue" data-action="save" type="button" style="width:48%;">Salvează</button>
+                <button class="btn btn-green" data-action="launch-quiz" type="button" style="width:48%;" title="Se salvează automat înainte de lansare">Lansează</button>
+                <button class="btn btn-orange" data-action="open-quiz-settings" type="button" style="width:100%;">Denumirea quiz-ului</button>
             </div>
         </div>
     </aside>
@@ -668,4 +667,4 @@ $currentQuizId = isset($_GET['id']) ? (int)$_GET['id'] : 0;
     Deschide Popup
 </button> -->
 
-<script type="module" src="<?=getCurrentUrl();?>/Templates/admin/dist/js/src/bootstrap.js"></script>
+<script type="module" src="<?=getCurrentUrl();?>/Templates/admin/dist/js/src/bootstrap.js?v=<?= $qdAssetVersion ?>"></script>
