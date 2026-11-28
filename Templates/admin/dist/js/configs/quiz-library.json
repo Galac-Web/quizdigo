@@ -1,10 +1,17 @@
 {
   "common": {
     "defaultLanguage": "ro",
-    "blockColors": ["purple", "orange", "green", "yellow", "blue", "red"],
+    "blockColors": [
+      "purple",
+      "orange",
+      "green",
+      "yellow",
+      "blue",
+      "red"
+    ],
     "limits": {
       "questionTextMaxLength": 130,
-      "answerTextMaxLength": 80,
+      "answerTextMaxLength": 130,
       "puzzleMinBlocks": 2,
       "puzzleMaxBlocks": 5
     },
@@ -29,7 +36,7 @@
         "selected": "20s"
       },
       "scoring": {
-        "basePoints": 1000,
+        "basePoints": 100,
         "speedBonus": {
           "enabled": true,
           "percent": 50,
@@ -38,7 +45,8 @@
         "wrongAnswerPenalty": {
           "enabled": false,
           "mode": "equal_to_correct"
-        }
+        },
+        "mode": "points_100"
       },
       "imageReveal": {
         "enabled": false,
@@ -150,11 +158,20 @@
             "ko": "상단 이미지 클래식 퀴즈"
           },
           "slideType": "quiz",
-          "canvasStructure": ["title", "media", "answers", "meta"],
+          "canvasStructure": [
+            "title",
+            "media",
+            "answers",
+            "meta"
+          ],
           "answersVariant": "grid_2_columns",
           "mediaVariant": "top_large",
           "titleVariant": "default",
-          "supportsAnswers": [2, 4, 6]
+          "supportsAnswers": [
+            2,
+            4,
+            6
+          ]
         },
         {
           "id": "quiz_classic_no_media",
@@ -181,11 +198,19 @@
             "ko": "미디어 없는 퀴즈"
           },
           "slideType": "quiz",
-          "canvasStructure": ["title", "answers", "meta"],
+          "canvasStructure": [
+            "title",
+            "answers",
+            "meta"
+          ],
           "answersVariant": "grid_2_columns",
           "mediaVariant": "hidden",
           "titleVariant": "default",
-          "supportsAnswers": [2, 4, 6]
+          "supportsAnswers": [
+            2,
+            4,
+            6
+          ]
         },
         {
           "id": "quiz_answers_vertical",
@@ -194,11 +219,20 @@
             "ro": "Quiz raspunsuri verticale"
           },
           "slideType": "quiz",
-          "canvasStructure": ["title", "media", "answers", "meta"],
+          "canvasStructure": [
+            "title",
+            "media",
+            "answers",
+            "meta"
+          ],
           "answersVariant": "vertical_stack",
           "mediaVariant": "top_medium",
           "titleVariant": "default",
-          "supportsAnswers": [2, 4, 6]
+          "supportsAnswers": [
+            2,
+            4,
+            6
+          ]
         },
         {
           "id": "quiz_media_left_answers_right",
@@ -207,11 +241,19 @@
             "ro": "Quiz media stanga raspunsuri dreapta"
           },
           "slideType": "quiz",
-          "canvasStructure": ["title", "split_media_answers", "meta"],
+          "canvasStructure": [
+            "title",
+            "split_media_answers",
+            "meta"
+          ],
           "answersVariant": "vertical_stack",
           "mediaVariant": "left_panel",
           "titleVariant": "editorial",
-          "supportsAnswers": [2, 4, 6]
+          "supportsAnswers": [
+            2,
+            4,
+            6
+          ]
         },
         {
           "id": "quiz_only_answers_big",
@@ -220,11 +262,18 @@
             "ro": "Quiz doar raspunsuri mari"
           },
           "slideType": "quiz",
-          "canvasStructure": ["title", "answers", "meta"],
+          "canvasStructure": [
+            "title",
+            "answers",
+            "meta"
+          ],
           "answersVariant": "grid_1_column_large",
           "mediaVariant": "hidden",
           "titleVariant": "compact",
-          "supportsAnswers": [2, 4]
+          "supportsAnswers": [
+            2,
+            4
+          ]
         },
         {
           "id": "media_classic",
@@ -233,7 +282,11 @@
             "ro": "Media clasic"
           },
           "slideType": "media",
-          "canvasStructure": ["title", "media", "description"],
+          "canvasStructure": [
+            "title",
+            "media",
+            "description"
+          ],
           "answersVariant": "media_text_card",
           "mediaVariant": "top_large",
           "titleVariant": "default"
@@ -245,7 +298,11 @@
             "ro": "Media titlu text"
           },
           "slideType": "media",
-          "canvasStructure": ["title", "description", "media"],
+          "canvasStructure": [
+            "title",
+            "description",
+            "media"
+          ],
           "answersVariant": "media_text_card",
           "mediaVariant": "top_medium",
           "titleVariant": "editorial"
@@ -477,14 +534,14 @@
         "allowMultiple": true,
         "limits": {
           "questionTextMaxLength": 130,
-          "answerTextMaxLength": 80
+          "answerTextMaxLength": 130
         },
         "timer": {
           "enabled": true,
           "selected": "20s"
         },
         "scoring": {
-          "basePoints": 1000,
+          "basePoints": 100,
           "speedBonus": {
             "enabled": true,
             "percent": 50,
@@ -493,7 +550,8 @@
           "wrongAnswerPenalty": {
             "enabled": true,
             "mode": "equal_to_correct"
-          }
+          },
+          "mode": "points_100"
         },
         "audio": {
           "musicEnabled": false,
@@ -505,7 +563,13 @@
           "gongStartUrl": "",
           "gongEndUrl": ""
         },
-        "allowedMediaTypes": ["image", "video", "audio", "youtube", "vimeo"]
+        "allowedMediaTypes": [
+          "image",
+          "video",
+          "audio",
+          "youtube",
+          "vimeo"
+        ]
       }
     },
     {
@@ -517,7 +581,7 @@
       "settings": {
         "limits": {
           "questionTextMaxLength": 130,
-          "answerTextMaxLength": 80
+          "answerTextMaxLength": 130
         },
         "audio": {
           "musicEnabled": false,
@@ -540,7 +604,7 @@
       "settings": {
         "limits": {
           "questionTextMaxLength": 130,
-          "answerTextMaxLength": 80
+          "answerTextMaxLength": 130
         },
         "audio": {
           "musicEnabled": false,
@@ -567,7 +631,7 @@
         "confirmButton": true,
         "limits": {
           "questionTextMaxLength": 130,
-          "answerTextMaxLength": 80
+          "answerTextMaxLength": 130
         },
         "audio": {
           "musicEnabled": false,
