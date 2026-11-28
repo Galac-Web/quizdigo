@@ -42,7 +42,7 @@ try {
 
     // Titlul din setările noi (sau fallback la primul slide)
     $quiz_title = !empty($data['settings']['title']) ? $data['settings']['title'] :
-        (!empty($data['slides'][0]['title']) ? $data['slides'][0]['title'] : 'Quiz fără titlu');
+        (!empty($data['slides'][0]['title']) ? $data['slides'][0]['title'] : 'Draft ' . date('d.m.Y H:i'));
 
     $quiz_content = json_encode($data);
 

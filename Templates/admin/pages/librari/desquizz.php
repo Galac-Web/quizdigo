@@ -527,13 +527,14 @@ $statusLabel = $statusLabelMap[$status] ?? ucfirst($status);
                             <table class="scheduled-games-table">
                                 <thead>
                                 <tr>
-                                    <th>Start</th>
-                                    <th>End</th>
+                                    <th>Început</th>
+                                    <th>Valabil până la</th>
                                     <th>PIN</th>
                                     <th>Participanți</th>
                                     <th>Status</th>
                                     <th>Lansare</th>
                                     <th>QR / Join</th>
+                                    <th>Raport</th>
                                 </tr>
                                 </thead>
                                 <tbody>
@@ -581,6 +582,12 @@ $statusLabel = $statusLabelMap[$status] ?? ucfirst($status);
                                                             )">
                                                 QR / Join
                                             </button>
+                                        </td>
+                                        <td>
+                                            <a class="schedule-launch-btn"
+                                               href="/reports_export.php?type=game&amp;schedule_id=<?php echo (int)($schedule['id'] ?? 0); ?>">
+                                                Excel
+                                            </a>
                                         </td>
                                     </tr>
                                 <?php endforeach; ?>

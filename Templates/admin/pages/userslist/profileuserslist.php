@@ -79,6 +79,8 @@ $role       = trim((string)($user['role'] ?? '-'));
 $status     = trim((string)($user['status'] ?? 'inactive'));
 $randomnId  = trim((string)($user['randomn_id'] ?? ''));
 $profileImage = trim((string)($user['photo'] ?? ''));
+// Profil scurt: doar e-mailul (identificator), rolul, starea, parola și poza.
+$accountEmail = trim((string)($user['login'] ?? ($userInfo['email'] ?? '-')));
 
 /**
  * users_info
@@ -564,8 +566,8 @@ if ($birthDate !== '-' && $birthDate !== '') {
 
         <div class="details-header">
             <div>
-                <h1 class="details-title">Personal Details</h1>
-                <p class="details-subtitle">Vizualizare completă profil, documente și acțiuni administrative.</p>
+                <h1 class="details-title">Profilul meu</h1>
+                <p class="details-subtitle">E-mail, parolă, date de acces și poza de profil.</p>
             </div>
 
             <div class="top-badges">
@@ -594,8 +596,8 @@ if ($birthDate !== '-' && $birthDate !== '') {
 
                         <div class="info-grid">
                             <div class="info-item">
-                                <div class="info-label">Numele complet</div>
-                                <div class="info-value"><?= htmlspecialchars($fullName) ?></div>
+                                <div class="info-label">E-mail (identificator cont)</div>
+                                <div class="info-value"><?= htmlspecialchars($accountEmail) ?></div>
                             </div>
 
                             <div class="info-item">
@@ -604,81 +606,27 @@ if ($birthDate !== '-' && $birthDate !== '') {
                             </div>
 
                             <div class="info-item">
-                                <div class="info-label">Genul</div>
-                                <div class="info-value"><?= htmlspecialchars($gender) ?></div>
-                            </div>
-
-                            <div class="info-item">
-                                <div class="info-label">Data de naștere</div>
-                                <div class="info-value"><?= htmlspecialchars($birthDate) ?></div>
-                            </div>
-
-                            <div class="info-item">
-                                <div class="info-label">Naționalitatea</div>
-                                <div class="info-value"><?= htmlspecialchars($nationality) ?></div>
-                            </div>
-
-                            <div class="info-item">
-                                <div class="info-label">Specializare</div>
-                                <div class="info-value"><?= htmlspecialchars($designation) ?></div>
-                            </div>
-
-                            <div class="info-item">
-                                <div class="info-label">Randomn ID</div>
-                                <div class="info-value"><?= htmlspecialchars($randomnId !== '' ? $randomnId : '-') ?></div>
-                            </div>
-
-                            <div class="info-item">
-                                <div class="info-label">ID utilizator</div>
-                                <div class="info-value"><?= htmlspecialchars((string)($user['id'] ?? '-')) ?></div>
-                            </div>
-                        </div>
-
-                    </div>
-                </div>
-
-                <div class="two-col-sections">
-
-                    <div class="section-card">
-                        <h2 class="section-title">Adresa și localizarea</h2>
-                        <div class="stack-list">
-                            <div class="info-item">
-                                <div class="info-label">Adresa deplină</div>
-                                <div class="info-value"><?= htmlspecialchars($address) ?></div>
-                            </div>
-                            <div class="info-item">
-                                <div class="info-label">Orașul</div>
-                                <div class="info-value"><?= htmlspecialchars($city) ?></div>
-                            </div>
-                            <div class="info-item">
-                                <div class="info-label">Țara</div>
-                                <div class="info-value"><?= htmlspecialchars($country) ?></div>
-                            </div>
-                            <div class="info-item">
-                                <div class="info-label">Regiunea</div>
-                                <div class="info-value"><?= htmlspecialchars($region) ?></div>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="section-card">
-                        <h2 class="section-title">Date de contact</h2>
-                        <div class="stack-list">
-                            <div class="info-item">
-                                <div class="info-label">Nr. de telefon</div>
-                                <div class="info-value"><?= htmlspecialchars($phone) ?></div>
-                            </div>
-                            <div class="info-item">
-                                <div class="info-label">Email</div>
-                                <div class="info-value"><?= htmlspecialchars($email) ?></div>
-                            </div>
-                            <div class="info-item">
                                 <div class="info-label">Status cont</div>
                                 <div class="info-value"><?= htmlspecialchars($status) ?></div>
                             </div>
-                        </div>
-                    </div>
 
+                            <div class="info-item">
+                                <div class="info-label">Cont creat</div>
+                                <div class="info-value"><?= htmlspecialchars((string)($user['datareg'] ?? $user['datainsert'] ?? '-')) ?></div>
+                            </div>
+
+                            <div class="info-item">
+                                <div class="info-label">Parolă</div>
+                                <div class="info-value"><a href="/public/editusers?id=<?= urlencode((string)$userId) ?>#password">Schimbă parola</a></div>
+                            </div>
+
+                            <div class="info-item">
+                                <div class="info-label">Date personale</div>
+                                <div class="info-value">Se stochează doar e-mailul. <a href="/legal/confidentialitate.php">Detalii</a></div>
+                            </div>
+                        </div>
+
+                    </div>
                 </div>
 
             </div>
@@ -693,7 +641,7 @@ if ($birthDate !== '-' && $birthDate !== '') {
                             <?php foreach ($userQuizzes as $quiz): ?>
                                 <div class="quiz-item">
                                     <div class="quiz-title">
-                                        <?= htmlspecialchars((string)($quiz['title'] ?? 'Quiz fără titlu')) ?>
+                                        <?= htmlspecialchars(qd_quiz_title((array)$quiz)) ?>
                                     </div>
                                     <div class="quiz-meta">
                                         Scor: <?= htmlspecialchars((string)($quiz['score'] ?? '-')) ?>

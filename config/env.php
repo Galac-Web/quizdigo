@@ -143,4 +143,42 @@ if (!function_exists('qd_env')) {
             'updated_at'       => (string)qd_env('LEGAL_UPDATED_AT', '2026-11-28'),
         ];
     }
+
+    /**
+     * Titlul afișat al unui quiz în liste. Nu mai apare „Quiz fără titlu”:
+     * titlul setat → prima întrebare cu text → „Draft din <dată>”.
+     */
+    function qd_quiz_title(array $row, ?array $data = null): string
+    {
+        $isPlaceholder = static function (string $title): bool {
+            return $title === '' || (bool)preg_match('/^quiz\s+f(a|ă)r(a|ă)\s+titlu$/iu', trim($title));
+        };
+
+        if ($data === null) {
+            $data = json_decode((string)($row['continut_json'] ?? ''), true);
+            $data = is_array($data) ? $data : [];
+        }
+
+        $title = trim((string)($data['settings']['title'] ?? ''));
+        if ($isPlaceholder($title)) {
+            $title = trim((string)($row['titlu'] ?? $row['title'] ?? ''));
+        }
+        if ($isPlaceholder($title)) {
+            $title = '';
+            foreach ((array)($data['slides'] ?? []) as $slide) {
+                $candidate = trim(strip_tags(str_ireplace('&nbsp;', ' ', (string)($slide['title'] ?? ''))));
+                if ($candidate !== '') {
+                    $title = mb_substr($candidate, 0, 120);
+                    break;
+                }
+            }
+        }
+        if ($title === '') {
+            $date = (string)($row['last_updated'] ?? $row['updated_at'] ?? $row['created_at'] ?? '');
+            $timestamp = $date !== '' ? strtotime($date) : false;
+            $title = 'Draft din ' . ($timestamp ? date('d.m.Y H:i', $timestamp) : date('d.m.Y'));
+        }
+
+        return str_ireplace('&nbsp;', ' ', $title);
+    }
 }

@@ -423,7 +423,7 @@ $udesrsall = $stmt->fetchAll(PDO::FETCH_ASSOC);
                         $settings = $content['settings'] ?? [];
 
                         $coverImg = !empty($settings['themeUrl']) ? (string)$settings['themeUrl'] : 'default-cover.png';
-                        $titluQuiz = !empty($settings['title']) ? (string)$settings['title'] : (string)$q['titlu'];
+                        $titluQuiz = qd_quiz_title($q);
 
                         $descriere = !empty($settings['description']) ? (string)$settings['description'] : 'Nicio descriere disponibilă.';
                         $descriereShort = mb_strimwidth($descriere, 0, 100, "...");
