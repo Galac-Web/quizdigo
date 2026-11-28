@@ -1,0 +1,30 @@
+# =================================================
+# QuizDigo – reguli de securitate pentru rădăcina site-ului
+# =================================================
+Options -Indexes
+
+# Fișiere ascunse (.env, .git, .htaccess etc.) – niciodată publice
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteRule (^|/)\.(?!well-known/) - [F,L]
+  # Foldere interne (cod, configurări, dependențe, fișiere temporare)
+  RewriteRule ^(config|src|vendor|generator|tmp)(/|$) - [F,L]
+</IfModule>
+
+<FilesMatch "^\.">
+  Require all denied
+</FilesMatch>
+
+<FilesMatch "\.(env|ini|log|sh|bak|sql|lock|md|tpl)$|^composer\.(json|lock)$">
+  Require all denied
+</FilesMatch>
+
+# Erorile PHP nu se afișează vizitatorilor (se scriu doar în jurnal)
+<IfModule mod_php.c>
+  php_flag display_errors off
+  php_flag log_errors on
+</IfModule>
+<IfModule mod_php7.c>
+  php_flag display_errors off
+  php_flag log_errors on
+</IfModule>

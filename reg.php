@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 
+require_once __DIR__ . '/config/env.php';
 header('Content-Type: application/json; charset=utf-8');
 
 if (session_status() !== PHP_SESSION_ACTIVE) {
@@ -8,10 +9,10 @@ if (session_status() !== PHP_SESSION_ACTIVE) {
 }
 
 /** CONFIG */
-const DB_HOST = 'localhost';
-const DB_NAME = 'lilit2';
-const DB_USER = 'lilit2';
-const DB_PASS = 'aM1xN7kS3w';
+define('DB_HOST', qd_db_credentials()['host']);
+define('DB_NAME', qd_db_credentials()['name']);
+define('DB_USER', qd_db_credentials()['user']);
+define('DB_PASS', qd_db_credentials()['pass']);
 
 function db(): PDO
 {
@@ -127,7 +128,7 @@ function genUniqueRandomnId(PDO $pdo): string
 function upsertGoogleUser(PDO $pdo, array $googleUser): array
 {
     $email    = safe_str($googleUser['email'] ?? '');
-    $fullname = safe_str($googleUser['name'] ?? '');
+    $fullname = ''; // Doar e-mailul se păstrează; numele din Google nu se salvează.
     $googleId = safe_str($googleUser['sub'] ?? '');
     $picture  = safe_str($googleUser['picture'] ?? '');
 

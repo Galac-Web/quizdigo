@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/../../../config/env.php';
 // statistici.php (refactor: toată logica PHP sus, fără dublări)
 
 if (session_status() === PHP_SESSION_NONE) {
@@ -13,9 +14,9 @@ if (empty($_SESSION['user_id'])) {
 $id_user = (int)$_SESSION['user_id'];
 
 /** DB (recomand: mută credențialele în config/env) */
-$dsn  = "mysql:host=localhost;dbname=lilit2;charset=utf8mb4";
-$user = "lilit2";
-$pass = "aM1xN7kS3w";
+$dsn  = qd_dsn();
+$user = qd_db_credentials()['user'];
+$pass = qd_db_credentials()['pass'];
 
 $pdo = new PDO($dsn, $user, $pass, [
     PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,

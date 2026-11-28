@@ -1,4 +1,5 @@
 <?php
+require_once dirname(__DIR__, 3) . '/config/env.php';
 // Obținem calea paginii curente
 $current_page = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
 
@@ -69,6 +70,8 @@ function render_sb_item($path, $label, $icon_normal, $icon_active, $current_page
         $current_page
     );
     */
+    // Plăți / abonamente – ascunse până există firmă înregistrată (FEATURE_PAYMENTS în .env)
+    if (function_exists('qd_feature') && qd_feature('payments')) {
     echo render_sb_item(
         '/public/abonament',
         'Abonamet',
@@ -83,6 +86,7 @@ function render_sb_item($path, $label, $icon_normal, $icon_active, $current_page
         'Bank_active.png',
         $current_page
     );
+    }
 
     echo render_sb_item(
         'websait',

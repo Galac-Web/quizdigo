@@ -1,8 +1,14 @@
 <?php
 
 // ===== CONFIG =====
-$secret = '19921705windows'; // aceeași ca în GitHub
-$repoPath = '/var/www/proiectul-tau'; // path proiect server
+require_once __DIR__ . '/config/env.php';
+// Secretul webhook-ului și calea se citesc din .env (DEPLOY_SECRET, DEPLOY_REPO_PATH).
+$secret = (string)qd_env('DEPLOY_SECRET', '');
+$repoPath = (string)qd_env('DEPLOY_REPO_PATH', '');
+if ($secret === '' || $repoPath === '' || !is_dir($repoPath)) {
+    http_response_code(503);
+    exit('Deploy dezactivat: setează DEPLOY_SECRET și DEPLOY_REPO_PATH în .env');
+}
 
 // ===== LOG FUNCTION =====
 function logMessage($msg) {
@@ -49,15 +55,15 @@ if ($branch !== 'refs/heads/main') {
 logMessage("Deploy triggered");
 
 // ===== EXECUTE DEPLOY =====
+// Comenzile rulează în același shell (altfel `cd` nu are efect).
 $commands = [
-    "cd $repoPath",
-    "git reset --hard",
-    "git pull origin main 2>&1"
+    'cd ' . escapeshellarg($repoPath) . ' && git fetch origin main 2>&1 && git reset --hard origin/main 2>&1',
 ];
 
 $output = [];
 
 foreach ($commands as $cmd) {
+    $cmdOutput = [];
     exec($cmd, $cmdOutput);
     $output[] = ">>> $cmd";
     $output = array_merge($output, $cmdOutput);
@@ -67,6 +73,5 @@ foreach ($commands as $cmd) {
 logMessage("Deploy finished");
 
 // ===== OUTPUT =====
-echo "<pre>";
-echo implode("\n", $output);
-echo "</pre>";
+logMessage(implode(" | ", $output));
+echo "OK";
